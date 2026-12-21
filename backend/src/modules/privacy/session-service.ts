@@ -11,13 +11,14 @@
  */
 import { randomBytes, createHash } from 'node:crypto';
 import { prisma, tenantTransaction } from '../../shared/database/prisma-client.js';
+import { IDLE_TIMEOUT_MS, hasActivePrivacySession } from '../../shared/privacy/privacy-core.js';
 
 // Anh chốt 2026-05-22: 4 mốc thời hạn session:
 // 5p (test/nhanh), 15p (khuyến nghị), 8h (ca làm việc), 12h (nửa ngày)
 export const DURATIONS_MIN = [5, 15, 480, 720] as const;
 export type SessionDuration = (typeof DURATIONS_MIN)[number];
 
-export const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+export { IDLE_TIMEOUT_MS, hasActivePrivacySession };
 const SESSION_TOKEN_BYTES = 32;
 
 export function genSessionToken(): string {
@@ -141,35 +142,6 @@ export async function getStatus(userId: string): Promise<{
     activeSessionCount: sessions.length,
     activeSessions: sessions,
   };
-}
-
-/**
- * hasActivePrivacySession — user có phiên mở khóa Riêng tư đang hiệu lực không?
- * Dùng cho emit realtime per-recipient (emit-chat.ts): chỉ owner ĐÃ unlock mới nhận
- * bản nội dung thật của nick main qua socket.
- *
- * Cache ngắn 5s theo userId để không query DB mỗi tin nhắn đến (hot path). Đủ tươi
- * vì idle/expiry tính bằng phút; trễ tối đa 5s khi vừa unlock/lock là chấp nhận được.
- */
-const activeSessionCache = new Map<string, { value: boolean; at: number }>();
-const ACTIVE_SESSION_CACHE_MS = 5 * 1000;
-
-export async function hasActivePrivacySession(userId: string): Promise<boolean> {
-  const now = Date.now();
-  const cached = activeSessionCache.get(userId);
-  if (cached && now - cached.at < ACTIVE_SESSION_CACHE_MS) return cached.value;
-
-  const session = await prisma.userPrivacySession.findFirst({
-    where: { userId, revokedAt: null, expiresAt: { gt: new Date() } },
-    select: { lastActivityAt: true },
-  });
-  // Tôn trọng idle timeout: session quá hạn idle coi như không active.
-  let active = false;
-  if (session) {
-    active = now - session.lastActivityAt.getTime() <= IDLE_TIMEOUT_MS;
-  }
-  activeSessionCache.set(userId, { value: active, at: now });
-  return active;
 }
 
 /**

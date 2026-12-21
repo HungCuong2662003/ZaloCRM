@@ -21,7 +21,7 @@
 import { prisma } from '../../shared/database/prisma-client.js';
 import { logger } from '../../shared/utils/logger.js';
 import { automationEventBus } from '../../shared/ee-registry/event-bus.js';
-import { recomputeListCounters } from './list-entry-routes.js';
+import { recomputeListCounters } from './list-counters-service.js';
 
 /**
  * Core reverse-update: phone resolves → UID khá đầy đủ thông tin.

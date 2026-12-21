@@ -23,7 +23,7 @@
 
 import { prisma } from '../../shared/database/prisma-client.js';
 import { logger } from '../../shared/utils/logger.js';
-import { recomputeListCounters } from './list-entry-routes.js';
+import { recomputeListCounters } from './list-counters-service.js';
 import { appendSystemMessage } from './list-system-messages.js';
 import { withTenant, runSystemQuery } from '../../shared/tenant/tenant-context.js';
 import { automationEventBus } from '../../shared/ee-registry/event-bus.js';

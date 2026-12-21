@@ -11,73 +11,14 @@
  * Anh chốt: metadata (count, score, KPI aggregate) KHÔNG blur, chỉ content.
  */
 import { prisma } from '../../shared/database/prisma-client.js';
+import {
+  BLUR_TOKEN,
+  canSeeConversationContent,
+  redactMessage,
+  type PrivacyContext,
+} from '../../shared/privacy/privacy-core.js';
 
-const BLUR_TOKEN = '▒'.repeat(8);
-
-export interface PrivacyContext {
-  /** Current user (viewer) — null = anonymous (shouldn't happen post-auth) */
-  viewerUserId: string | null;
-  /** Org của viewer — REQUIRED cho cross-tenant safety (codex review P2 #5) */
-  orgId: string | null;
-  /** True nếu viewer đã unlock PIN trong session hiện tại */
-  privacyUnlocked: boolean;
-}
-
-/**
- * Decide: viewer có quyền xem content của 1 conv không?
- * - Sub-nick conv → always show.
- * - Main-nick conv → only owner + unlocked.
- */
-export function canSeeConversationContent(
-  conv: { zaloAccount: { privacyMode: string; ownerUserId: string } },
-  ctx: PrivacyContext,
-): boolean {
-  if (conv.zaloAccount.privacyMode !== 'main') return true;
-  const isOwner = conv.zaloAccount.ownerUserId === ctx.viewerUserId;
-  return isOwner && ctx.privacyUnlocked;
-}
-
-/**
- * Redact 1 message — CODEX REVIEW P1 FIX: allowlist response, không spread.
- * Mọi field content-bearing đều replace bằng blur. Field metadata giữ.
- *
- * Allowlist field giữ (an toàn metadata):
- *   id, conversationId, senderType, sentAt, isDeleted, deletedAt, zaloMsgId, zaloMsgIdNum
- * Field BLUR:
- *   content, originalContent, contentType, attachments, quote, senderUid, senderName
- */
-export function redactMessage(
-  msg: any,
-  conv: { zaloAccount: { privacyMode: string; ownerUserId: string } },
-  ctx: PrivacyContext,
-): any {
-  if (canSeeConversationContent(conv, ctx)) return msg;
-  // Allowlist: chỉ giữ field metadata an toàn
-  return {
-    id: msg.id,
-    conversationId: msg.conversationId,
-    senderType: msg.senderType,
-    sentAt: msg.sentAt,
-    isDeleted: msg.isDeleted ?? false,
-    deletedAt: msg.deletedAt ?? null,
-    zaloMsgId: msg.zaloMsgId ?? null,
-    zaloMsgIdNum: msg.zaloMsgIdNum?.toString?.() ?? null,
-    editedAt: msg.editedAt ?? null,
-    reactions: msg.reactions ?? [], // count metadata only
-    albumKey: msg.albumKey ?? null,
-    albumIndex: msg.albumIndex ?? null,
-    albumTotal: msg.albumTotal ?? null,
-    // BLUR all content-bearing fields
-    content: BLUR_TOKEN,
-    originalContent: msg.originalContent ? BLUR_TOKEN : null,
-    contentType: 'text', // hide actual contentType (image/file leaks signal)
-    attachments: [],
-    quote: null,
-    senderUid: null,
-    senderName: null,
-    redacted: true,
-  };
-}
+export { canSeeConversationContent, redactMessage, type PrivacyContext };
 
 /**
  * Redact conversation row (list view) — main-nick: blur preview text + lastMessage.

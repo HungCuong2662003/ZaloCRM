@@ -3,7 +3,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { api } from '@/api/index';
-import { refreshOrgTimezone } from '@/composables/use-org-timezone';
+import { refreshOrgTimezone } from '@/utils/org-timezone-state';
 
 interface User {
   id: string;

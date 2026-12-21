@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Nguyễn Tiến Lộc
 import axios from 'axios';
 import { router } from '@/router/index';
-import { useToast } from '@/composables/use-toast';
+import { toastBus } from '@/utils/toast-bus';
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -166,7 +166,7 @@ api.interceptors.response.use(
       // RBAC enforce 2026-06-08 — backend từ chối quyền. Toast, KHÔNG redirect
       // (403 có thể đến từ 1 widget phụ, không nên giật cả trang).
       try {
-        useToast().error(error.response?.data?.error ?? 'Bạn không có quyền thực hiện thao tác này');
+        toastBus.error(error.response?.data?.error ?? 'Bạn không có quyền thực hiện thao tác này');
       } catch (e) {
         console.error('[api] 403 toast unavailable', e);
       }
@@ -179,7 +179,7 @@ api.interceptors.response.use(
       if (now - last5xxToastAt > TOAST_5XX_THROTTLE_MS) {
         last5xxToastAt = now;
         try {
-          useToast().error('Máy chủ lỗi, vui lòng thử lại');
+          toastBus.error('Máy chủ lỗi, vui lòng thử lại');
         } catch (e) {
           // Fallback nếu toast queue chưa sẵn sàng (vd lỗi trong app init)
           console.error('[api] toast unavailable', e);

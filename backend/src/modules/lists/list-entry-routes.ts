@@ -17,6 +17,7 @@ import { authMiddleware } from '../auth/auth-middleware.js';
 import { logger } from '../../shared/utils/logger.js';
 import { revalidatePhone, parseAndDedup } from './list-import-service.js';
 import { kickoffEnrichment } from './list-enrichment-service.js';
+import { recomputeListCounters } from './list-counters-service.js';
 import {
   appendSystemMessage,
   buildMessagesFromState,
@@ -768,89 +769,4 @@ export async function customerListEntryRoutes(app: FastifyInstance): Promise<voi
       }
     },
   );
-}
-
-/**
- * Recompute counters on parent CustomerList from current entry states.
- *
- * 2026-05-20 refactor: dup_* không còn ở `status`. Counters đọc từ dup_*_id
- * fields (advisory model — entries dup vẫn được worker enrich).
- *   - dup_in_list_entries  = COUNT WHERE dup_in_list_with_entry_id IS NOT NULL
- *   - dup_cross_list_entries = COUNT WHERE dup_with_list_id IS NOT NULL
- *   - dup_with_contact_entries = COUNT WHERE dup_with_contact_id IS NOT NULL
- *   - has_zalo_entries / no_zalo_entries = COUNT BY has_zalo flag
- *   - pending_lookup = COUNT WHERE status='validated' (worker chưa xử lý)
- *
- * Lưu ý: dup counters đếm theo dup_*_id fields độc lập — 1 entry có thể đồng thời
- * trùng list + trùng CRM (cả 2 fields set) → count vào cả 2.
- */
-export async function recomputeListCounters(listId: string): Promise<void> {
-  const [counts, grouped] = await Promise.all([
-    // Aggregate counters đọc trực tiếp từ DB
-    prisma.customerListEntry.aggregate({
-      where: { customerListId: listId },
-      _count: { _all: true },
-    }),
-    // Group by status để separate counters
-    prisma.customerListEntry.groupBy({
-      by: ['status', 'hasZalo'],
-      where: { customerListId: listId },
-      _count: true,
-    }),
-  ]);
-
-  const total = counts._count._all;
-
-  const [dupInList, dupCross, dupCrm, valid] = await Promise.all([
-    prisma.customerListEntry.count({
-      where: { customerListId: listId, dupInListWithEntryId: { not: null } },
-    }),
-    prisma.customerListEntry.count({
-      where: { customerListId: listId, dupWithListId: { not: null } },
-    }),
-    prisma.customerListEntry.count({
-      where: { customerListId: listId, dupWithContactId: { not: null } },
-    }),
-    prisma.customerListEntry.count({
-      where: { customerListId: listId, phoneValid: true },
-    }),
-  ]);
-
-  let invalid = 0,
-    hasZalo = 0,
-    noZalo = 0,
-    pendingLookup = 0;
-
-  for (const g of grouped) {
-    const count = g._count;
-    if (g.status === 'invalid') invalid += count;
-    // hasZalo counter semantic:
-    //   true  → đã CONFIRM có Zalo (match Friend HOẶC SDK lookup trả OK)
-    //   false → CHỈ Phase 7 Campaign SDK confirm "phone này không có Zalo"
-    //   null  → chưa biết / chưa quét SDK (kể cả status='enriched' đã check Friend)
-    if (g.hasZalo === true) hasZalo += count;
-    else if (g.hasZalo === false) noZalo += count;
-    // Pending = entries chưa được worker visit Friend table (status='validated').
-    // Entries hasZalo=null + status='enriched' nghĩa là worker đã check Friend xong
-    // nhưng KHÔNG match — cần Campaign SDK scan để biết chắc → KHÔNG count vào pending.
-    // → List auto-promote done sau khi worker xử lý xong tất cả entry.
-    if (g.status === 'validated') pendingLookup += count;
-  }
-
-  await prisma.customerList.update({
-    where: { id: listId },
-    data: {
-      totalEntries: total,
-      validEntries: valid,
-      invalidEntries: invalid,
-      dupInListEntries: dupInList,
-      dupCrossListEntries: dupCross,
-      dupWithContactEntries: dupCrm,
-      hasZaloEntries: hasZalo,
-      noZaloEntries: noZalo,
-      pendingLookupEntries: pendingLookup,
-      // Auto-promote status to 'done' khi không còn pending
-      ...(pendingLookup === 0 && { status: 'done', endedAt: new Date() }),
-    },
-  });
 }

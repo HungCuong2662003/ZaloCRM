@@ -13,7 +13,7 @@
  * lại còn 1 recompute mỗi REFRESH_DELAY_MS cho mỗi tệp. Đặt trễ > timeout HTTP Zalo (30s) để
  * recompute đọc sau khi hasZalo đã ghi xong.
  */
-import { recomputeListCounters } from './list-entry-routes.js';
+import { recomputeListCounters } from './list-counters-service.js';
 import { logger } from '../../shared/utils/logger.js';
 
 const REFRESH_DELAY_MS = 35_000;

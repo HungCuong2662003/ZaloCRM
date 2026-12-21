@@ -12,17 +12,11 @@
  * rồi đọc bằng `.getUTC*()` để lấy wall-clock của org TZ. KHÔNG dùng `.getTime()`
  * của shifted Date cho bất kỳ phép so sánh nào.
  */
-import { ref, computed } from 'vue';
+import { computed } from 'vue';
 import { useAuthStore } from '@/stores/auth';
+import { DEFAULT_TZ, orgTimezoneRef, refreshOrgTimezone } from '@/utils/org-timezone-state';
 
-const DEFAULT_TZ = '+07:00';
-
-const orgTimezoneRef = ref<string>(DEFAULT_TZ);
-
-/** Cập nhật từ ngoài (sau khi PUT /organization hoặc fetchProfile). */
-export function refreshOrgTimezone(tz: string | undefined | null): void {
-  orgTimezoneRef.value = tz || DEFAULT_TZ;
-}
+export { refreshOrgTimezone };
 
 /** Parse "+07:00" → tổng số phút lệch UTC. Trả 0 nếu sai format. */
 function parseOffsetMinutes(tz: string): number {

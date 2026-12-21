@@ -22,8 +22,11 @@
  * Lưu ý: socket-auth.ts join sẵn cả `org:${orgId}` lẫn `user:${userId}`.
  */
 import type { Server } from 'socket.io';
-import { redactMessage, type PrivacyContext } from '../../modules/privacy/redact.js';
-import { hasActivePrivacySession } from '../../modules/privacy/session-service.js';
+import {
+  redactMessage,
+  hasActivePrivacySession,
+  type PrivacyContext,
+} from '../privacy/privacy-core.js';
 import { logger } from '../utils/logger.js';
 
 export interface EmitChatConv {
