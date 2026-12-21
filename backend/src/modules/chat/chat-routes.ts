@@ -36,6 +36,7 @@ import { buildSendFileName } from '../media/media-routes.js';
 import { bumpUsage } from '../media/media-service.js';
 import { getOwnerScope } from '../rbac/owner-scope.js';
 import { blockVisibilityWhere } from '../../shared/ee-registry/automation.js';
+import { recordHumanTakeover } from '../auto-reply/auto-reply-engine.js';
 
 type QueryParams = Record<string, string>;
 
@@ -1819,6 +1820,9 @@ export async function chatRoutes(app: FastifyInstance) {
         // khớp tin optimistic kể cả khi message bị redact (nick Riêng tư).
         ...(echoId ? { extra: { echoId } } : {}),
       });
+
+      // Nhân viên trả lời thủ công -> tạm dừng Auto Reply Bot cho hội thoại này
+      Promise.resolve(recordHumanTakeover(user.orgId, id, conversation.zaloAccountId, user.id)).catch(() => {});
 
       return safeMessage;
     } catch (err) {

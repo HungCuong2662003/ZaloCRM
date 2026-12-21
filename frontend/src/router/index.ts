@@ -217,11 +217,14 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/marketing/CommunityMarketingShell.vue'),
         meta: { requiresAuth: true },
         children: [
-          { path: '', redirect: '/marketing/group-scan' },
+          { path: '', redirect: '/marketing/groups' },
           // E1 — Quét nhóm & thành viên (group scan).
           { path: 'group-scan', name: 'CE.GroupScan', component: () => import('@/views/GroupScanView.vue'), meta: { requiresAuth: true } },
+          { path: 'groups', name: 'CE.GroupManager', component: () => import('@/views/marketing/ZaloGroupManagerView.vue'), meta: { requiresAuth: true } },
           { path: 'group-audience', name: 'CE.GroupAudience', component: () => import('@/views/marketing/GroupAudienceView.vue'), meta: { requiresAuth: true } },
           { path: 'group-links', name: 'CE.GroupLinks', component: () => import('@/views/marketing/GroupLinksView.vue'), meta: { requiresAuth: true } },
+          { path: 'interactions', name: 'CE.Interactions', component: () => import('@/views/marketing/ZaloInteractionsView.vue'), meta: { requiresAuth: true } },
+          { path: 'auto-reply', name: 'CE.AutoReplyBot', component: () => import('@/views/marketing/ZaloAutoReplyView.vue'), meta: { requiresAuth: true } },
           // Tệp khách hàng (Customer Lists) — open-core, dùng được ở Community.
           { path: 'lists', name: 'CE.Lists', component: () => import('@/views/marketing/ListsView.vue'), meta: { requiresAuth: true } },
           { path: 'lists/:id', name: 'CE.ListDetail', component: () => import('@/views/marketing/ListDetailView.vue'), meta: { requiresAuth: true } },

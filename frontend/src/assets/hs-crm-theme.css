@@ -275,12 +275,7 @@ input, select, textarea { font-family: inherit; }
 /* ╔══ PART 5–15 · APP CHROME + TẤT CẢ MÀN ══╗ */
 /* ===== App shell ===== */
   html, body { height: 100%; }
-  #app { display: flex; flex-direction: column; height: 100vh; }
-  /* min-width:1100 chỉ cho desktop/tablet (≥768px). Dưới 768px (điện thoại) BỎ ép
-     1100px — nếu không, trang /login (AuthLayout) + bản mobile bị căng theo 1100px
-     rồi card căn-giữa văng sang phải, mất hút ngoài màn hình thật (F12 không lộ).
-     768 = MOBILE_BREAKPOINT của use-mobile.ts. (fix lệch login mobile 2026-06-23) */
-  @media (min-width: 768px) { #app { min-width: 1100px; } }
+  #app { display: flex; flex-direction: column; height: 100vh; min-width: 0; width: 100%; overflow-x: hidden; }
 
   /* Top nav */
   .nav {
@@ -501,7 +496,7 @@ input, select, textarea { font-family: inherit; }
   .mkt-foot .ft { font-size: 12.5px; font-weight: 700; color: var(--brand-700); margin-bottom: 5px; }
   .mkt-foot .fd { font-size: 11.5px; line-height: 1.5; color: var(--ink-3); }
   .mkt-main { flex: 1; min-width: 0; overflow-y: auto; }
-  .mkt-top { display: flex; align-items: center; justify-content: space-between; padding: 18px 24px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 2; gap: 16px; }
+  .mkt-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 16px 24px; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 2; gap: 12px 16px; }
   .mkt-top .mtt { font-size: 18px; font-weight: 700; color: var(--ink); }
   .mkt-top .mts { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
   .mkt-body { padding: 22px 24px; }
@@ -766,3 +761,158 @@ input, select, textarea { font-family: inherit; }
   .login-card .field { height: 46px; }
   .login-card .btn-primary { width: 100%; height: 46px; justify-content: center; margin-top: 24px; font-size: 15px; }
   .login-foot { text-align: center; font-size: 12px; color: var(--ink-4); margin-top: 28px; }
+
+/* ════════ Global hsLight Spacing, Switch, Chip & Dialog Polish ════════ */
+.gap-1 { gap: 4px; }
+.gap-2 { gap: 8px; }
+.gap-3 { gap: 12px; }
+.gap-4 { gap: 16px; }
+.gap-5 { gap: 20px; }
+.gap-6 { gap: 24px; }
+
+.v-theme--hsLight .v-card--variant-outlined {
+  border-color: var(--line, #e7eaf0) !important;
+  background: var(--surface, #ffffff);
+}
+.v-dialog.v-theme--hsLight > .v-overlay__content > .v-card,
+.v-theme--hsLight .v-dialog > .v-overlay__content > .v-card {
+  border-radius: 14px !important;
+  box-shadow: var(--sh-lg) !important;
+  border: 1px solid #dde5f0;
+  overflow: hidden;
+}
+.v-dialog.v-theme--hsLight > .v-overlay__content > .v-card > .v-card-title,
+.v-theme--hsLight .v-dialog > .v-overlay__content > .v-card > .v-card-title {
+  padding: 16px 20px;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #0f172a;
+  border-bottom: 1px solid #edf2f7;
+  background: #ffffff;
+}
+.v-dialog.v-theme--hsLight > .v-overlay__content > .v-card > .v-card-text,
+.v-theme--hsLight .v-dialog > .v-overlay__content > .v-card > .v-card-text {
+  padding: 20px !important;
+}
+.v-dialog.v-theme--hsLight > .v-overlay__content > .v-card > .v-card-actions,
+.v-theme--hsLight .v-dialog > .v-overlay__content > .v-card > .v-card-actions {
+  padding: 12px 20px;
+  gap: 8px;
+  border-top: 1px solid #edf2f7;
+  background: #f8fafd;
+}
+/* Switch contrast (unchecked track nearly invisible without explicit fill & border) */
+.v-theme--hsLight .v-switch .v-switch__track {
+  background-color: #cbd5e1;
+  border: 1px solid #94a3b8;
+  opacity: 1 !important;
+}
+.v-theme--hsLight .v-switch .v-selection-control--dirty .v-switch__track {
+  background-color: currentColor;
+  border-color: currentColor;
+  opacity: 0.92 !important;
+}
+.v-theme--hsLight .v-switch .v-switch__thumb {
+  background-color: #ffffff;
+  border: 1px solid #94a3b8;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.24);
+}
+.v-theme--hsLight .v-switch .v-selection-control--dirty .v-switch__thumb {
+  border-color: transparent;
+}
+.v-theme--hsLight .v-switch .v-label {
+  color: #1e293b;
+  opacity: 1;
+}
+.v-theme--hsLight .v-field--variant-outlined .v-field__outline {
+  --v-field-border-opacity: 1;
+  color: #334155;
+}
+.v-theme--hsLight .v-field--variant-outlined .v-field__outline__start,
+.v-theme--hsLight .v-field--variant-outlined .v-field__outline__notch::before,
+.v-theme--hsLight .v-field--variant-outlined .v-field__outline__notch::after,
+.v-theme--hsLight .v-field--variant-outlined .v-field__outline__end {
+  border-color: #cbd5e1;
+}
+.v-theme--hsLight .v-field--variant-outlined:hover .v-field__outline__start,
+.v-theme--hsLight .v-field--variant-outlined:hover .v-field__outline__notch::before,
+.v-theme--hsLight .v-field--variant-outlined:hover .v-field__outline__notch::after,
+.v-theme--hsLight .v-field--variant-outlined:hover .v-field__outline__end {
+  border-color: #94a3b8;
+}
+.v-theme--hsLight .v-field--variant-outlined.v-field--focused .v-field__outline__start,
+.v-theme--hsLight .v-field--variant-outlined.v-field--focused .v-field__outline__notch::before,
+.v-theme--hsLight .v-field--variant-outlined.v-field--focused .v-field__outline__notch::after,
+.v-theme--hsLight .v-field--variant-outlined.v-field--focused .v-field__outline__end {
+  border-color: var(--brand, #1786be);
+}
+.v-theme--hsLight .v-field {
+  --v-medium-emphasis-opacity: 0.88;
+}
+.v-theme--hsLight .v-field .v-label.v-field-label,
+.v-theme--hsLight .v-field .v-label.v-field-label--floating {
+  color: #334155 !important;
+}
+.v-theme--hsLight .v-field .v-label.v-field-label--floating {
+  font-weight: 600;
+}
+.v-theme--hsLight .v-field.v-field--focused .v-label.v-field-label {
+  color: var(--brand-700, #0b5880) !important;
+}
+.v-theme--hsLight .v-field__input,
+.v-theme--hsLight .v-select__selection-text {
+  color: #0f172a;
+}
+.v-theme--hsLight .v-field__input::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+.v-theme--hsLight .v-btn.v-btn--disabled {
+  opacity: 0.72 !important;
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+  border: 1px solid #cbd5e1 !important;
+}
+.v-theme--hsLight .v-btn.v-btn--disabled .v-btn__overlay {
+  opacity: 0 !important;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal {
+  font-weight: 600;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal .v-chip__underlay {
+  opacity: 0 !important;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal:not(.text-primary):not(.text-success):not(.text-warning):not(.text-error):not(.text-info) {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
+  border: 1px solid #cbd5e1;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal.text-info {
+  background: #e0f2fe !important;
+  color: #0369a1 !important;
+  border: 1px solid #7dd3fc;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal.text-warning {
+  background: #fef3c7 !important;
+  color: #92400e !important;
+  border: 1px solid #fcd34d;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal.text-primary {
+  background: #e0f2fe !important;
+  color: #0c4a6e !important;
+  border: 1px solid #7dd3fc;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal.text-success {
+  background: #dcfce7 !important;
+  color: #166534 !important;
+  border: 1px solid #86efac;
+}
+.v-theme--hsLight .v-chip.v-chip--variant-tonal.text-error {
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+  border: 1px solid #fca5a5;
+}
+.v-theme--hsLight .text-medium-emphasis {
+  color: #475569 !important;
+  opacity: 1 !important;
+}
