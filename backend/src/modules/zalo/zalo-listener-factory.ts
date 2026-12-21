@@ -16,6 +16,7 @@ import { refreshGroupInfoNow } from './group-info-refresh.js';
 import { consumeIfExpected as consumeReactionEcho } from '../chat/reaction-echo-cache.js';
 import { emitChatMessage } from '../../shared/realtime/emit-chat.js';
 import { notifyNewInboundMessage } from '../push/push-service.js';
+import { config } from '../../config/index.js';
 
 // Map Zalo Reactions enum code → display emoji (cùng map với chat-operations-routes)
 const ZALO_REACTION_DISPLAY: Record<string, string> = {
@@ -262,7 +263,20 @@ export interface UserInfoCacheEntry {
   cachedAt: number;
 }
 
-const USER_INFO_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const MAX_USER_INFO_CACHE = 5000;
+const MAX_GROUP_INFO_CACHE = 3000;
+const NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes cooldown after failed/rate-limited lookup
+const failedUserInfoUntil = new Map<string, number>();
+const groupInfoCache = new Map<string, ResolvedGroup & { cachedAt: number }>();
+const failedGroupInfoUntil = new Map<string, number>();
+
+function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (map.size >= maxSize && !map.has(key)) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) map.delete(oldestKey);
+  }
+  map.set(key, value);
+}
 
 // Fetch zaloName + avatar + globalId + username from API with a per-pool in-memory cache
 async function resolveZaloName(
@@ -271,8 +285,12 @@ async function resolveZaloName(
   cache: Map<string, UserInfoCacheEntry>,
 ): Promise<{ zaloName: string; avatar: string; globalId: string; username: string; phone: string; gender: unknown; sdob: unknown; status: unknown; cover: unknown; lastActionTime: unknown; isExtensionAccount: unknown }> {
   const cached = cache.get(uid);
-  if (cached && Date.now() - cached.cachedAt < USER_INFO_CACHE_TTL_MS) {
+  if (cached && Date.now() - cached.cachedAt < config.userInfoCacheTtlMs) {
     return { zaloName: cached.zaloName, avatar: cached.avatar, globalId: cached.globalId, username: cached.username, phone: cached.phone ?? '', gender: cached.gender ?? null, sdob: cached.sdob ?? null, status: cached.status ?? null, cover: cached.cover ?? null, lastActionTime: cached.lastActionTime ?? null, isExtensionAccount: cached.isExtensionAccount ?? null };
+  }
+  const failUntil = failedUserInfoUntil.get(uid);
+  if (failUntil && failUntil > Date.now()) {
+    return { zaloName: '', avatar: '', globalId: '', username: '', phone: '', gender: null, sdob: null, status: null, cover: null, lastActionTime: null, isExtensionAccount: null };
   }
 
   try {
@@ -299,11 +317,13 @@ async function resolveZaloName(
         isExtensionAccount: profile.isExtensionAccount ?? null,
         cachedAt: Date.now(),
       };
-      cache.set(uid, entry);
+      setBoundedMap(cache, uid, entry, MAX_USER_INFO_CACHE);
+      failedUserInfoUntil.delete(uid);
       return { zaloName: entry.zaloName, avatar: entry.avatar, globalId: entry.globalId, username: entry.username, phone: entry.phone ?? '', gender: entry.gender ?? null, sdob: entry.sdob ?? null, status: entry.status ?? null, cover: entry.cover ?? null, lastActionTime: entry.lastActionTime ?? null, isExtensionAccount: entry.isExtensionAccount ?? null };
     }
-  } catch (err) {
-    logger.warn(`[zalo] getUserInfo failed for ${uid}:`, err);
+  } catch (err: any) {
+    setBoundedMap(failedUserInfoUntil, uid, Date.now() + NEGATIVE_CACHE_TTL_MS, MAX_USER_INFO_CACHE);
+    logger.warn(`[zalo] getUserInfo skipped 10m for ${uid}: ${err?.message ?? err}`);
   }
   return { zaloName: '', avatar: '', globalId: '', username: '', phone: '', gender: null, sdob: null, status: null, cover: null, lastActionTime: null, isExtensionAccount: null };
 }
@@ -314,19 +334,31 @@ interface ResolvedGroup {
   membersCount: number | null;
 }
 
-// Fetch group display name + avatar + member count from the zca-js API
+// Fetch group display name + avatar + member count from the zca-js API (cached in memory)
 async function resolveGroupInfo(api: any, groupId: string): Promise<ResolvedGroup> {
+  const cached = groupInfoCache.get(groupId);
+  if (cached && Date.now() - cached.cachedAt < config.groupInfoCacheTtlMs) {
+    return { name: cached.name, avatar: cached.avatar, membersCount: cached.membersCount };
+  }
+  const failUntil = failedGroupInfoUntil.get(groupId);
+  if (failUntil && failUntil > Date.now()) {
+    return { name: '', avatar: '', membersCount: null };
+  }
   try {
     const result = await api.getGroupInfo(groupId);
     const info = result?.gridInfoMap?.[groupId];
     const members = info?.memVerList || info?.memList || info?.members;
-    return {
+    const resolved: ResolvedGroup = {
       name: info?.name || '',
       avatar: info?.avt || info?.fullAvt || info?.avatar || '',
       membersCount: Array.isArray(members) ? members.length : (info?.totalMember || null),
     };
-  } catch (err) {
-    logger.warn(`[zalo] getGroupInfo failed for ${groupId}:`, err);
+    setBoundedMap(groupInfoCache, groupId, { ...resolved, cachedAt: Date.now() }, MAX_GROUP_INFO_CACHE);
+    failedGroupInfoUntil.delete(groupId);
+    return resolved;
+  } catch (err: any) {
+    setBoundedMap(failedGroupInfoUntil, groupId, Date.now() + NEGATIVE_CACHE_TTL_MS, MAX_GROUP_INFO_CACHE);
+    logger.warn(`[zalo] getGroupInfo skipped 10m for ${groupId}: ${err?.message ?? err}`);
     return { name: '', avatar: '', membersCount: null };
   }
 }
@@ -641,7 +673,8 @@ export function attachZaloListener(ctx: ListenerContext): void {
       let contactCover: unknown = null;
       let contactLastActionTime: unknown = null;
       let contactIsExtension: unknown = null;
-      if (senderUid && api.getUserInfo) {
+      const skipProfileForGroup = isGroup && config.skipGroupSenderProfileLookup && Boolean(senderName);
+      if (senderUid && api.getUserInfo && !skipProfileForGroup) {
         const resolveUid = message.isSelf ? (message.threadId || '') : senderUid;
         if (resolveUid) {
           const userInfo = await resolveZaloName(api, resolveUid, userInfoCache);

@@ -38,6 +38,17 @@ function requireSecret(name: string, devFallback: string, value: string | undefi
   return value || devFallback;
 }
 
+export function envBool(name: string, fallback: boolean): boolean {
+  const v = envValue(name);
+  if (v === undefined || v === '') return fallback;
+  const lower = v.toLowerCase();
+  if (lower === '1' || lower === 'true' || lower === 'yes' || lower === 'on') return true;
+  if (lower === '0' || lower === 'false' || lower === 'no' || lower === 'off') return false;
+  return fallback;
+}
+
+const isLiteMode = envBool('LITE_MODE', false);
+
 export const config = {
   port: parseInt(envValue('PORT') || '3000'),
   host: envValue('HOST') || '0.0.0.0',
@@ -153,9 +164,27 @@ export const config = {
   /* --- Phase 1a RLS connection-binding 2026-06-09 (Giai đoạn 0) --- */
   // Bật cơ chế set `app.current_org` per-connection (SET LOCAL trong transaction) để
   // Postgres RLS đọc được tenant hiện hành. MẶC ĐỊNH false → cơ chế NẰM IM hoàn toàn
-  // (không wrap query, không đổi hành vi). Chỉ bật =true trên staging SAU khi:
-  //   (a) mọi interactive transaction đã chuyển sang tenantTransaction(),
-  //   (b) đã apply tenant-rls.sql (có clause bypass) + role app NOSUPERUSER.
-  // Bật khi RLS CHƯA apply cũng an toàn (chỉ set 1 GUC vô hại) nhưng tốn 1 round-trip/query.
+  // (không wrap query, không đổi hành vi). Khi ON: wrap mỗi op auto-commit trong $transaction
+  // dạng MẢNG [setConfig, query] → cả 2 chạy CÙNG 1 connection/transaction (SET LOCAL
+  // mới có hiệu lực). Bỏ qua khi đã ở trong tenantTransaction (rlsConfigApplied) để
+  // tránh LỒNG transaction. Query ngoài mọi context (ctx undefined) → không set →
+  // RLS sẽ chặn (fail-safe; warn-mode/tenant-guard bắt các chỗ này trước).
   rlsSetConfig: (envValue('RLS_SET_CONFIG') || 'false').toLowerCase() === 'true',
+
+  /* --- Lite Mode / Multi-Account Resource Optimization --- */
+  // LITE_MODE=1: giảm RAM, CPU, ổ cứng & tránh rate-limit Zalo khi chạy nhiều nick.
+  // Vẫn giữ nguyên 100%: Chat 1-1 (+ mirror ảnh 1-1), Quản lý & Gửi tin nhóm theo lịch,
+  // Quét TV nhóm, Quản lý tương tác, Tệp KH và Auto Reply Bot.
+  liteMode: isLiteMode,
+  mirrorGroupMedia: envBool('MIRROR_GROUP_MEDIA', !isLiteMode),
+  enableGroupMessageSync: envBool('ENABLE_GROUP_MESSAGE_SYNC', !isLiteMode),
+  skipGroupSenderProfileLookup: envBool('SKIP_GROUP_SENDER_LOOKUP', isLiteMode),
+  autoSyncOnConnect: envBool('AUTO_SYNC_ON_CONNECT', !isLiteMode),
+  userInfoCacheTtlMs: parseInt(
+    envValue('USER_INFO_CACHE_TTL_MS') || String(isLiteMode ? 12 * 60 * 60 * 1000 : 5 * 60 * 1000),
+  ),
+  groupInfoCacheTtlMs: parseInt(
+    envValue('GROUP_INFO_CACHE_TTL_MS') || String(6 * 60 * 60 * 1000),
+  ),
+  dbPoolMax: Math.max(4, parseInt(envValue('DB_POOL_MAX') || String(isLiteMode ? 12 : 20))),
 };

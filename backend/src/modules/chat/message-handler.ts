@@ -21,6 +21,8 @@ import { syncReminderFromMessage } from '../contacts/reminder-sync.js';
 import { uploadBuffer } from '../../shared/storage/minio-client.js';
 import { compressImage } from '../media/media-service.js';
 import { config } from '../../config/index.js';
+import { enqueueAutoReplyIncoming } from '../auto-reply/auto-reply-queue.js';
+import { handleSelfMessageForAutoReply } from '../auto-reply/auto-reply-engine.js';
 // Open-core: customer-reply care-session reaction moved to extension engine
 // (emitted via the shared automation event bus below).
 
@@ -206,6 +208,9 @@ function guessMimeType(url: string, contentType: string): string {
 
 async function mirrorInboundMediaContent(msg: IncomingMessage): Promise<string> {
   if (!MIRROR_CONTENT_TYPES.has(msg.contentType) || !msg.content) return msg.content || '';
+  // Chế độ nhẹ (LITE_MODE=1 / MIRROR_GROUP_MEDIA=0): không tự tải & nén ảnh/video rác từ nhóm đến.
+  // Chat riêng 1-1 vẫn mirror bình thường; gửi tin nhóm kèm ảnh theo lịch không bị ảnh hưởng.
+  if (msg.threadType === 'group' && !config.mirrorGroupMedia) return msg.content || '';
 
   const parsed = safeParseJsonObject(msg.content);
   if (!parsed) {
@@ -747,6 +752,32 @@ export async function handleIncomingMessage(
           // engine not loaded — silent
         }
       })();
+    }
+
+    // Zalo Auto Reply Bot hook (chỉ chạy sau khi tin đã lưu DB, đã qua cổng isBackfill)
+    if (!msg.isSelf) {
+      void enqueueAutoReplyIncoming({
+        orgId: account.orgId,
+        zaloAccountId: msg.accountId,
+        conversationId: conversation.id,
+        inboundMessageId: message.zaloMsgId || message.id,
+        messageDbId: message.id,
+        senderUid: msg.senderUid,
+        senderName: msg.senderName,
+        content: message.content ?? '',
+        contentType: message.contentType,
+        threadId: msg.threadId,
+        threadType: msg.threadType,
+        mentions: msg.mentions ?? [],
+        receivedAt: message.sentAt.toISOString(),
+      });
+    } else {
+      void handleSelfMessageForAutoReply(
+        account.orgId,
+        conversation.id,
+        msg.accountId,
+        message.zaloMsgId || message.id,
+      ).catch(() => {});
     }
 
     // ── Fix 2026-06-03 (Anh báo): socket realtime thiếu senderResolved ──

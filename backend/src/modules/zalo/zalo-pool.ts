@@ -22,6 +22,7 @@ import { readFile } from 'fs/promises';
 import { imageSize } from 'image-size';
 import { withProxy } from './proxy-util.js';
 import { writeTransition, type ZaloStatus, type StatusReason } from './status-log-service.js';
+import { config } from '../../config/index.js';
 
 // zca-js has no reliable ESM type exports — load via CJS interop
 const require = createRequire(import.meta.url);
@@ -471,6 +472,10 @@ class ZaloAccountPool {
   /** Pull friends + aliases + labels cho account vừa connect via syncAccountFully wrapper.
    *  Fire-and-forget — 3 nhánh parallel trong wrapper. Errors logged, không throw. */
   private autoSyncOnConnect(accountId: string): void {
+    if (!config.autoSyncOnConnect) {
+      logger.info(`[zalo:${accountId}] Auto-sync on connect skipped (LITE_MODE)`);
+      return;
+    }
     void (async () => {
       const account = await prisma.zaloAccount.findUnique({
         where: { id: accountId },
@@ -558,8 +563,10 @@ class ZaloAccountPool {
       },
     });
 
-    // Start periodic group message sync backup
-    startMessageSync(api, accountId);
+    // Start periodic group message sync backup (tắt khi LITE_MODE=1 / ENABLE_GROUP_MESSAGE_SYNC=0)
+    if (config.enableGroupMessageSync) {
+      startMessageSync(api, accountId);
+    }
   }
 
   // Persist session credentials to DB

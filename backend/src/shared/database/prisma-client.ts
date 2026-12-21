@@ -61,7 +61,11 @@ function createPrismaClient() {
     throw new Error('DATABASE_URL environment variable is not set');
   }
 
-  const adapter = new PrismaPg({ connectionString });
+  const adapter = new PrismaPg({
+    connectionString,
+    max: config.dbPoolMax,
+    idleTimeoutMillis: 30_000,
+  });
 
   const base = new PrismaClient({
     adapter,

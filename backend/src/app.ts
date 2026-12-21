@@ -96,6 +96,12 @@ import { groupRoutes } from './modules/zalo/group-routes.js';
 import { groupScanRoutes } from './modules/zalo/group-scan-routes.js';
 import { groupAudienceRoutes } from './modules/zalo/group-audience-routes.js';
 import { startGroupScanWorker, stopGroupScanWorker } from './modules/zalo/group-scan-queue.js';
+import { interactionRoutes } from './modules/interactions/interaction-routes.js';
+import { startInteractionCampaignWorker, stopInteractionCampaignWorker } from './modules/interactions/interaction-campaign-queue.js';
+import { groupManagerRoutes } from './modules/group-manager/group-manager-routes.js';
+import { startGroupManagerWorker, stopGroupManagerWorker } from './modules/group-manager/group-manager-queue.js';
+import { autoReplyRoutes } from './modules/auto-reply/auto-reply-routes.js';
+import { setAutoReplySocketIo, startAutoReplyWorker, stopAutoReplyWorker } from './modules/auto-reply/auto-reply-queue.js';
 import { groupModerationRoutes } from './modules/zalo/group-moderation-routes.js';
 import { friendRoutes } from './modules/zalo/friend-routes.js';
 import { profileRoutes } from './modules/zalo/profile-routes.js';
@@ -229,8 +235,9 @@ async function bootstrap() {
   // Attach io to app so route handlers can emit events
   app.decorate('io', io);
 
-  // Pass io to zalo pool for real-time event emission
+  // Pass io to zalo pool & auto-reply worker for real-time event emission
   zaloPool.setIO(io);
+  setAutoReplySocketIo(io);
 
   // Phase 1b 2026-06-07 — Socket.IO auth PHẢI đăng ký TRƯỚC mọi handler:
   // io.use() verify JWT + auto-join org room từ token (vá P0 IDOR cross-tenant WS).
@@ -333,6 +340,9 @@ async function bootstrap() {
   await app.register(groupRoutes);
   await app.register(groupScanRoutes); // E1 Quét group (🟢 Community)
   await app.register(groupAudienceRoutes);
+  await app.register(interactionRoutes); // Quản lý tương tác Zalo & chống trùng (2026-12-18)
+  await app.register(groupManagerRoutes); // Quản lý nhóm Zalo & Gửi thông báo nhóm (2026-12-18)
+  await app.register(autoReplyRoutes); // Zalo Auto Reply Bot (2026-12-18)
   await app.register(customerListRoutes); // Tệp khách hàng (🟢 Community)
   await app.register(customerListEntryRoutes);
   await app.register(groupModerationRoutes);
@@ -385,25 +395,38 @@ async function bootstrap() {
     logger.info(`Environment: ${config.nodeEnv}`);
     startAppointmentReminder(io);
     startZaloHealthCheck();
-    startContactIntelligence();
-    startLabelsBackgroundSync(60_000); // realtime-ish 2-way pull every 60s
+    if (config.liteMode) {
+      logger.info(
+        `[lite-mode] LITE_MODE=1 active (mirrorGroupMedia=${config.mirrorGroupMedia}, groupMsgSync=${config.enableGroupMessageSync}, skipGroupLookup=${config.skipGroupSenderProfileLookup}, autoSyncOnConnect=${config.autoSyncOnConnect}, dbPoolMax=${config.dbPoolMax}, userCacheH=${Math.round(config.userInfoCacheTtlMs / 3_600_000)}) — skipping heavy optional CRM crons`,
+      );
+    } else {
+      startContactIntelligence();
+      startLabelsBackgroundSync(60_000); // realtime-ish 2-way pull every 60s
+    }
     // E1 Quét group (🟢 Community) — BullMQ worker xử lý group-scan job.
-    if (config.nodeEnv !== 'test') startGroupScanWorker();
-    startInteractionCron(); // daily silent_30d detection (02:00 VN)
-    // Phase 8 — Engagement heatmap classification (02:30 VN daily)
-    const { startEngagementCron } = await import('./modules/engagement/engagement-cron.js');
-    startEngagementCron();
-    // Phase A — Real-time Zalo presence cache + bulk refresh 60s + socket emit
-    const { startPresenceCron } = await import('./modules/zalo/presence-service.js');
-    startPresenceCron(io);
-    // Friend full-sync periodic (*/15 min) — catch alias/name/avatar drift từ Zalo
-    // native app mà friend_event listener không bắt được (xem friend-sync-cron.ts)
-    const { startFriendSyncCron } = await import('./modules/zalo/friend-sync-cron.js');
-    startFriendSyncCron(io);
-    // Group info refresh periodic (mỗi 6h) — làm tươi avatar/tên/sĩ số nhóm chống
-    // URL Zalo CDN hết hạn (nhóm im lặng lâu không có message để cập nhật thụ động).
-    const { startGroupInfoSyncCron } = await import('./modules/zalo/group-info-sync-cron.js');
-    startGroupInfoSyncCron();
+    if (config.nodeEnv !== 'test') {
+      startGroupScanWorker();
+      startInteractionCampaignWorker();
+      startGroupManagerWorker();
+      startAutoReplyWorker();
+    }
+    if (!config.liteMode) {
+      startInteractionCron(); // daily silent_30d detection (02:00 VN)
+      // Phase 8 — Engagement heatmap classification (02:30 VN daily)
+      const { startEngagementCron } = await import('./modules/engagement/engagement-cron.js');
+      startEngagementCron();
+      // Phase A — Real-time Zalo presence cache + bulk refresh 60s + socket emit
+      const { startPresenceCron } = await import('./modules/zalo/presence-service.js');
+      startPresenceCron(io);
+      // Friend full-sync periodic (*/15 min) — catch alias/name/avatar drift từ Zalo
+      // native app mà friend_event listener không bắt được (xem friend-sync-cron.ts)
+      const { startFriendSyncCron } = await import('./modules/zalo/friend-sync-cron.js');
+      startFriendSyncCron(io);
+      // Group info refresh periodic (mỗi 6h) — làm tươi avatar/tên/sĩ số nhóm chống
+      // URL Zalo CDN hết hạn (nhóm im lặng lâu không có message để cập nhật thụ động).
+      const { startGroupInfoSyncCron } = await import('./modules/zalo/group-info-sync-cron.js');
+      startGroupInfoSyncCron();
+    }
     // Tệp khách hàng (🟢 Community): enrichment worker + event handlers
     if (config.nodeEnv !== 'test') {
       const { startListEnrichmentWorker } = await import('./modules/lists/list-enrichment-service.js');
@@ -413,7 +436,7 @@ async function bootstrap() {
     }
     // Contact profile enrichment (3am daily) — kéo gender + ngày sinh KH từ Zalo getUserInfo
     // cho KH đang trống. 24h/lần để tránh rate-limit (Anh chốt 2026-06-06).
-    if (config.nodeEnv !== 'test') {
+    if (config.nodeEnv !== 'test' && !config.liteMode) {
       const { startContactProfileSyncCron } = await import('./modules/contacts/contact-profile-sync-cron.js');
       startContactProfileSyncCron();
     }
@@ -425,12 +448,14 @@ async function bootstrap() {
     const { startStatusLogCheckpointCron } = await import('./modules/zalo/status-log-checkpoint-cron.js');
     startStatusLogCheckpointCron();
     // Phase 6 — Lead Scoring background jobs (decay hourly + stuck detection 6am daily)
-    const { startScoringScheduler } = await import('./modules/scoring/scoring-scheduler.js');
-    startScoringScheduler({ enabled: config.nodeEnv !== 'test' });
+    if (!config.liteMode) {
+      const { startScoringScheduler } = await import('./modules/scoring/scoring-scheduler.js');
+      startScoringScheduler({ enabled: config.nodeEnv !== 'test' });
+    }
     // Tag Taxonomy v2 — Wave 3 /plan-eng-review M57 (Issue 6A)
     // Cron 5 phút batch UPDATE Contact.autoTags từ Redis dirty set.
     // Wave 5 Slim drop Contact.autoTags → bỏ luôn cron.
-    if (config.nodeEnv !== 'test') {
+    if (config.nodeEnv !== 'test' && !config.liteMode) {
       const { startAutoTagsAggregateCron } = await import('./modules/tags/contact-autotags-dirty.js');
       startAutoTagsAggregateCron();
     }
@@ -475,6 +500,9 @@ async function bootstrap() {
       }, 10_000);
       force.unref();
       try {
+        await stopAutoReplyWorker().catch((e) => logger.warn('[shutdown] stopAutoReplyWorker lỗi:', e));
+        await stopGroupManagerWorker().catch((e) => logger.warn('[shutdown] stopGroupManagerWorker lỗi:', e));
+        await stopInteractionCampaignWorker().catch((e) => logger.warn('[shutdown] stopInteractionCampaignWorker lỗi:', e));
         await stopGroupScanWorker().catch((e) => logger.warn('[shutdown] stopGroupScanWorker lỗi:', e));
         await app.close().catch((e) => logger.warn('[shutdown] app.close lỗi:', e));
         logger.info('[shutdown] đóng gọn xong.');
@@ -500,13 +528,17 @@ async function bootstrap() {
       select: { id: true, sessionData: true },
     });
     logger.info(`Attempting reconnect for ${accounts.length} Zalo account(s)`);
-    for (const account of accounts) {
+    for (let idx = 0; idx < accounts.length; idx++) {
+      const account = accounts[idx];
       const session = account.sessionData as {
         cookie: any;
         imei: string;
         userAgent: string;
       } | null;
       if (session?.imei) {
+        if (config.liteMode && idx > 0) {
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
         zaloPool.reconnect(account.id, session).catch((err) => {
           logger.warn(`Auto-reconnect failed for account ${account.id}:`, err);
         });
