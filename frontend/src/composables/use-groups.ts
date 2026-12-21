@@ -379,11 +379,27 @@ export function useGroups() {
     }
   }
 
-  function exportScanMembers(accountId: string, scanId: string, opts: { isFriend?: boolean } = {}) {
-    const params = new URLSearchParams();
-    if (opts.isFriend !== undefined) params.set('isFriend', String(opts.isFriend));
-    const qs = params.toString();
-    window.open(`/api/v1${scanBase(accountId)}/${scanId}/export.csv${qs ? `?${qs}` : ''}`, '_blank');
+  async function exportScanMembers(accountId: string, scanId: string, opts: { isFriend?: boolean } = {}): Promise<boolean> {
+    try {
+      const params: Record<string, any> = {};
+      if (opts.isFriend !== undefined) params.isFriend = opts.isFriend;
+      const res = await api.get(`${scanBase(accountId)}/${scanId}/export.csv`, {
+        params,
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `group-scan-${scanId.slice(0, 8)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      return true;
+    } catch (err) {
+      console.error('Failed to export scan members:', err);
+      return false;
+    }
   }
 
   async function saveScanContacts(

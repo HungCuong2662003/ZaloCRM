@@ -1,65 +1,118 @@
 <template>
-  <div class="pa-4 d-flex flex-column gap-3">
-    <div class="d-flex align-center gap-3 flex-wrap">
+  <div class="ga-page audience-page d-flex flex-column">
+    <div class="mkt-top">
       <div>
-        <div class="text-caption text-medium-emphasis">Marketing / Thành viên nhóm</div>
-        <h1 class="text-h5">Thành viên đã quét</h1>
+        <div class="ga-breadcrumb">Marketing / Thành viên đã quét (theo nick)</div>
+        <h1 class="mtt">Thành viên đã quét (theo từng nick)</h1>
+        <div class="mts">Quản lý danh sách thành viên thu thập được theo từng nick Zalo, gửi kết bạn và nhắn riêng có kiểm soát.</div>
       </div>
-      <v-spacer />
-      <v-select
-        v-model="selectedAccountId"
-        :items="accounts"
-        item-title="displayName"
-        item-value="id"
-        label="Nick Zalo"
-        variant="outlined"
-        density="compact"
-        hide-details
-        style="max-width: 260px"
-        @update:model-value="onAccountChange"
-      />
-      <v-btn prepend-icon="mdi-refresh" variant="outlined" :loading="loading" @click="reload">Tải lại</v-btn>
-      <v-btn prepend-icon="mdi-file-export" color="primary" variant="outlined" @click="exportNow">Xuất Excel</v-btn>
+      <div class="d-flex align-center gap-2 flex-wrap">
+        <v-select
+          v-model="selectedAccountId"
+          :items="accounts"
+          item-title="displayName"
+          item-value="id"
+          label="Nick Zalo"
+          variant="outlined"
+          density="compact"
+          hide-details
+          style="min-width: 220px; max-width: 260px"
+          @update:model-value="onAccountChange"
+        />
+        <v-btn prepend-icon="mdi-refresh" variant="outlined" :loading="loading" @click="reload">Tải lại</v-btn>
+        <v-btn prepend-icon="mdi-file-export" color="primary" variant="flat" @click="exportNow">Xuất Excel</v-btn>
+      </div>
     </div>
 
-    <div class="stat-grid">
-      <v-card v-for="item in statItems" :key="item.label" variant="tonal" class="pa-3">
-        <div class="text-caption">{{ item.label }}</div>
-        <div class="text-h6">{{ item.value ?? 0 }}</div>
-      </v-card>
-    </div>
-
-    <v-card variant="outlined">
-      <div class="d-flex align-center gap-3 pa-3 flex-wrap">
-        <v-text-field v-model="filters.q" label="Tìm tên/UID" density="compact" variant="outlined" hide-details style="max-width: 260px" @keyup.enter="reload" />
-        <v-select v-model="filters.groupId" :items="groupOptions" label="Nhóm nguồn" density="compact" variant="outlined" hide-details clearable style="max-width: 260px" />
-        <v-select v-model="filters.isFriend" :items="friendOptions" label="Bạn bè" density="compact" variant="outlined" hide-details clearable style="max-width: 180px" />
-        <v-select v-model="filters.contacted" :items="yesNoOptions" label="Đã nhắn" density="compact" variant="outlined" hide-details clearable style="max-width: 180px" />
-        <v-select v-model="filters.invited" :items="yesNoOptions" label="Đã kết bạn" density="compact" variant="outlined" hide-details clearable style="max-width: 180px" />
-        <v-select v-model="filters.suppressed" :items="yesNoOptions" label="Không liên hệ" density="compact" variant="outlined" hide-details clearable style="max-width: 180px" />
-        <v-btn color="primary" variant="tonal" @click="reload">Lọc</v-btn>
-      </div>
-      <v-data-table
-        v-model="selected"
-        :headers="headers"
-        :items="members"
-        :loading="loading"
-        item-value="memberUid"
-        show-select
-        density="comfortable"
-      >
-        <template #item.member="{ item }">
-          <div class="d-flex align-center gap-2 py-1">
-            <v-avatar :image="item.avatarUrl || undefined" size="34" color="primary" />
-            <div>
-              <div class="font-weight-medium">{{ item.displayName || item.zaloName || item.memberUid }}</div>
-              <div class="text-caption text-medium-emphasis">{{ item.memberUid }}</div>
-            </div>
+    <div class="mkt-body d-flex flex-column gap-4">
+      <v-alert type="info" variant="tonal" density="comfortable" icon="mdi-account-voice">
+        <div class="d-flex align-center justify-space-between gap-3 flex-wrap">
+          <div>
+            <b>Phiên bản mới:</b> Toàn bộ thành viên quét được từ mọi nick đã được gộp chống trùng theo UID Zalo &amp; chạy chiến dịch tự động ở <b>Quản lý tương tác</b>.
           </div>
-        </template>
+          <v-btn size="small" color="primary" variant="flat" prepend-icon="mdi-arrow-right" @click="router.push('/marketing/interactions')">
+            Mở Quản lý tương tác →
+          </v-btn>
+        </div>
+      </v-alert>
+
+      <div class="stat-grid">
+        <div v-for="item in statItems" :key="item.label" class="mstat">
+          <div class="mv num">{{ (item.value ?? 0).toLocaleString('vi-VN') }}</div>
+          <div class="ml">{{ item.label }}</div>
+        </div>
+      </div>
+
+      <v-card variant="outlined">
+        <div class="pa-4 border-b ga-toolbar-wrap">
+          <div class="ga-filter-grid">
+            <v-text-field v-model="filters.q" label="Tìm tên / UID" density="compact" variant="outlined" hide-details clearable @keyup.enter="reload" />
+            <v-select v-model="filters.groupId" :items="groupOptions" label="Nhóm nguồn" density="compact" variant="outlined" hide-details clearable />
+            <v-select v-model="filters.isFriend" :items="friendOptions" label="Bạn bè" density="compact" variant="outlined" hide-details clearable />
+            <v-select v-model="filters.contacted" :items="yesNoOptions" label="Đã nhắn" density="compact" variant="outlined" hide-details clearable />
+            <v-select v-model="filters.invited" :items="yesNoOptions" label="Đã kết bạn" density="compact" variant="outlined" hide-details clearable />
+            <v-select v-model="filters.suppressed" :items="yesNoOptions" label="Không liên hệ" density="compact" variant="outlined" hide-details clearable />
+          </div>
+          <div class="d-flex align-center gap-2 mt-3 flex-wrap">
+            <v-btn color="primary" variant="flat" prepend-icon="mdi-filter-check-outline" @click="reload">Áp dụng lọc</v-btn>
+          </div>
+        </div>
+        <v-data-table
+          v-model="selected"
+          :headers="headers"
+          :items="members"
+          :loading="loading"
+          item-value="memberUid"
+          show-select
+          density="comfortable"
+        >
+          <template #item.member="{ item }">
+            <div class="d-flex align-center gap-2 py-1">
+              <v-avatar :image="item.avatarUrl || undefined" size="34" :color="item.avatarUrl ? undefined : 'primary'">
+                <span v-if="!item.avatarUrl" class="text-white text-caption font-weight-bold">
+                  {{ initials(memberName(item)) }}
+                </span>
+              </v-avatar>
+              <div>
+                <div class="font-weight-medium">{{ memberName(item) }}</div>
+                <div class="text-caption text-medium-emphasis">{{ item.memberUid }}</div>
+              </div>
+            </div>
+          </template>
         <template #item.sourceGroups="{ item }">
-          <div class="source-groups">
-            <v-chip v-for="gid in item.sourceGroups" :key="gid" size="x-small" variant="tonal">{{ groupName(gid) }}</v-chip>
+          <div class="source-groups align-center">
+            <v-chip
+              v-for="gid in (item.sourceGroups || []).slice(0, 2)"
+              :key="gid"
+              size="x-small"
+              variant="tonal"
+              :title="groupName(gid)"
+            >
+              <span class="ga-chip-text">{{ groupName(gid) }}</span>
+            </v-chip>
+            <v-menu v-if="(item.sourceGroups || []).length > 2" :close-on-content-click="false" max-width="340">
+              <template #activator="{ props: menuProps }">
+                <v-chip
+                  v-bind="menuProps"
+                  size="x-small"
+                  variant="outlined"
+                  color="primary"
+                  style="cursor: pointer"
+                >
+                  +{{ item.sourceGroups.length - 2 }} nhóm
+                </v-chip>
+              </template>
+              <v-card class="pa-3" elevation="4">
+                <div class="text-caption font-weight-bold mb-2">
+                  Tất cả nhóm nguồn ({{ item.sourceGroups.length }})
+                </div>
+                <div class="d-flex flex-wrap gap-1" style="max-height: 260px; overflow-y: auto;">
+                  <v-chip v-for="gid in item.sourceGroups" :key="gid" size="x-small" variant="tonal">
+                    {{ groupName(gid) }}
+                  </v-chip>
+                </div>
+              </v-card>
+            </v-menu>
           </div>
         </template>
         <template #item.isFriend="{ item }">
@@ -103,14 +156,15 @@
           </div>
         </template>
       </v-data-table>
-      <div class="d-flex align-center gap-2 pa-3 border-t">
-        <span class="text-caption text-medium-emphasis">Đã chọn {{ selected.length }} thành viên</span>
-        <v-spacer />
-        <v-btn size="small" variant="outlined" :disabled="!selected.length" :loading="actionLoading" @click="markSelectedContacted">Ghi đã nhắn</v-btn>
-        <v-btn size="small" variant="outlined" :disabled="!selected.length" :loading="actionLoading" @click="markSelectedInvited">Ghi đã gửi KB</v-btn>
-        <v-btn size="small" variant="outlined" :disabled="!selected.length" :loading="actionLoading" @click="markSelectedSuppressed">Đưa vào không liên hệ</v-btn>
-      </div>
-    </v-card>
+        <div class="d-flex align-center gap-2 px-4 py-3 border-t flex-wrap">
+          <span class="text-caption text-medium-emphasis">Đã chọn <b>{{ selected.length }}</b> thành viên</span>
+          <v-spacer />
+          <v-btn size="small" variant="outlined" :disabled="!selected.length" :loading="actionLoading" @click="markSelectedContacted">Ghi đã nhắn</v-btn>
+          <v-btn size="small" variant="outlined" :disabled="!selected.length" :loading="actionLoading" @click="markSelectedInvited">Ghi đã gửi KB</v-btn>
+          <v-btn size="small" variant="outlined" :disabled="!selected.length" :loading="actionLoading" @click="markSelectedSuppressed">Đưa vào không liên hệ</v-btn>
+        </div>
+      </v-card>
+    </div>
 
     <v-dialog v-model="messageDialog.show" max-width="520" persistent>
       <v-card>
@@ -182,7 +236,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { api } from '@/api/index';
 import { useSelectedAccount } from '@/composables/use-selected-account';
 import { useGroups } from '@/composables/use-groups';
@@ -194,6 +248,7 @@ const { accounts, selectedAccountId, selectAccount } = useSelectedAccount();
 const { groups, fetchGroups } = useGroups();
 const { members, memberStats, loading, actionLoading, fetchAudience, exportAudience, updateAudienceMember } = useGroupAudience();
 const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 
 const selected = ref<string[]>([]);
@@ -240,6 +295,17 @@ function groupName(groupId: string) {
 }
 function memberName(item: any) {
   return item.displayName || item.zaloName || item.memberUid;
+}
+function initials(name?: string): string {
+  if (!name) return '?';
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .map((word) => Array.from(word).filter((ch) => /[\p{L}\p{N}]/u.test(ch)))
+    .filter((chars) => chars.length > 0);
+  if (!words.length) return '#';
+  if (words.length === 1) return words[0].slice(0, 2).join('').toUpperCase();
+  return `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase();
 }
 async function reload() {
   if (!selectedAccountId.value) return;
@@ -435,12 +501,28 @@ onBeforeUnmount(clearMessageImages);
 <style scoped>
 .gap-2 { gap: 8px; }
 .gap-3 { gap: 12px; }
+.gap-4 { gap: 16px; }
+.ga-page,
+.audience-page { background: var(--surface-2, #f7f9fc); min-height: 100%; width: 100%; max-width: 100%; min-width: 0; overflow-x: hidden; }
+.ga-page .mkt-top { max-width: 100%; padding: 16px 24px; }
+.ga-page .mkt-top .mts { color: #475569; }
+.ga-page .mkt-body { padding: 18px 24px 28px; min-width: 0; max-width: 100%; }
+.ga-breadcrumb { font-size: 11.5px; font-weight: 600; color: #475569; margin-bottom: 2px; }
+.ga-toolbar-wrap { background: var(--surface, #ffffff); }
+.ga-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 12px;
+}
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-.source-groups { display: flex; flex-wrap: wrap; gap: 4px; max-width: 420px; }
+.source-groups { display: flex; flex-wrap: wrap; gap: 4px; max-width: 260px; }
+.ga-chip-text { display: inline-block; max-width: 165px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gap-1 { gap: 4px; }
 .row-actions { display: flex; flex-wrap: wrap; gap: 4px; min-width: 360px; }
-.border-t { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.border-b { border-bottom: 1px solid var(--line, #e7eaf0); }
+.border-t { border-top: 1px solid var(--line, #e7eaf0); }
 .image-previews { display: flex; flex-wrap: wrap; gap: 8px; }
-.image-preview { position: relative; width: 84px; height: 84px; overflow: hidden; border-radius: 6px; border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
+.image-preview { position: relative; width: 84px; height: 84px; overflow: hidden; border-radius: 6px; border: 1px solid var(--line, #e7eaf0); }
 .image-preview .v-img { width: 100%; height: 100%; }
 .image-remove { position: absolute; top: 3px; right: 3px; }
 </style>

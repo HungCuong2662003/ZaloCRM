@@ -1,129 +1,769 @@
 <template>
-  <div class="pa-4 d-flex flex-column gap-3 group-links-page">
-    <div class="d-flex align-center gap-3 flex-wrap">
+  <div class="gl-page d-flex flex-column group-links-page">
+    <!-- Topbar chuẩn mới -->
+    <div class="mkt-top">
       <div>
-        <div class="text-caption text-medium-emphasis">Marketing / Link nhóm</div>
-        <h1 class="text-h5">Quản lý link nhóm Zalo</h1>
+        <div class="gl-breadcrumb">Marketing / Nhóm Zalo / Quét &amp; Tham gia Link nhóm</div>
+        <h1 class="mtt">Quét &amp; Tham gia Link nhóm</h1>
+        <div class="mts">
+          Import danh sách link, kiểm tra trạng thái sống/chết, quét link từ tin nhắn &amp; đặt lịch tự động tham gia nhóm.
+        </div>
       </div>
-      <v-spacer />
-      <v-select
-        v-model="selectedAccountId"
-        :items="accounts"
-        item-title="displayName"
-        item-value="id"
-        label="Nick Zalo"
-        variant="outlined"
-        density="compact"
-        hide-details
-        style="max-width: 260px"
-        @update:model-value="onAccountChange"
-      />
-      <v-btn prepend-icon="mdi-refresh" variant="outlined" :loading="loading" @click="reload">Tải lại</v-btn>
-    </div>
-
-    <div class="stat-grid">
-      <v-card v-for="item in statItems" :key="item.label" variant="tonal" class="pa-3">
-        <div class="text-caption">{{ item.label }}</div>
-        <div class="text-h6">{{ item.value ?? 0 }}</div>
-      </v-card>
-    </div>
-
-    <v-card variant="outlined">
-      <v-card-title class="d-flex align-center gap-2">
-        <v-icon icon="mdi-login-variant" size="20" />
-        Tham gia nhóm từ link
-      </v-card-title>
-      <v-card-text class="d-flex flex-column gap-3">
-        <v-textarea
-          v-model="importText"
-          label="Paste danh sách link nhóm, mỗi dòng 1 link"
-          rows="4"
+      <div class="d-flex align-center gap-2 flex-wrap">
+        <v-select
+          v-model="selectedAccountId"
+          :items="accounts"
+          item-title="displayName"
+          item-value="id"
+          label="Nick Zalo"
           variant="outlined"
+          density="compact"
           hide-details
-        />
-        <div class="d-flex align-center gap-3 flex-wrap">
-          <v-file-input
-            v-model="importFiles"
-            accept=".txt,.csv,.xlsx"
-            label="Import TXT/CSV/XLSX"
-            variant="outlined"
-            density="compact"
-            prepend-icon="mdi-file-upload"
-            show-size
-            hide-details
-            style="max-width: 320px"
-            @update:model-value="readFiles"
-          />
-          <v-text-field
-            v-model.number="checkDelayMs"
-            type="number"
-            min="0"
-            max="5000"
-            step="100"
-            label="Delay check (ms)"
-            variant="outlined"
-            density="compact"
-            hide-details
-            style="max-width: 170px"
-          />
-          <v-chip variant="tonal">{{ importLinkCount }} link</v-chip>
-          <v-spacer />
-          <v-btn prepend-icon="mdi-clipboard-text-outline" variant="outlined" @click="pasteClipboard">Paste</v-btn>
-          <v-btn prepend-icon="mdi-file-excel" color="success" variant="outlined" :disabled="!links.length" @click="exportExcel()">Xuất Excel tất cả</v-btn>
-          <v-btn v-if="checking" prepend-icon="mdi-stop" color="error" variant="tonal" @click="stopRequested = true">Dừng tra cứu</v-btn>
-          <v-btn prepend-icon="mdi-magnify" color="primary" :loading="checking" :disabled="!canScan" @click="scanPastedLinks">Lưu + kiểm tra link</v-btn>
-        </div>
-      </v-card-text>
-    </v-card>
-
-    <v-card variant="outlined">
-      <v-card-title class="d-flex align-center gap-2 flex-wrap">
-        <v-icon icon="mdi-calendar-clock-outline" size="20" />
-        Auto tham gia nhóm
-        <v-chip size="small" variant="tonal">{{ joinJobs.length }} job</v-chip>
-        <v-spacer />
-        <v-btn prepend-icon="mdi-refresh" size="small" variant="outlined" :loading="loading" @click="loadJoinJobs">Làm mới job</v-btn>
-      </v-card-title>
-      <v-card-text class="d-flex flex-column gap-3">
-        <div class="text-caption text-medium-emphasis">
-          Mỗi job chạy riêng theo nick, lấy link theo tiêu chí đã chọn. Đủ hạn mức ngày thì tự chờ sang ngày sau.
-        </div>
-        <div class="d-flex align-center gap-2 flex-wrap">
-          <v-chip variant="tonal">Đã chọn {{ selected.length }} link</v-chip>
-          <v-spacer />
-          <v-btn prepend-icon="mdi-playlist-check" color="primary" variant="outlined" :disabled="!selected.length" @click="openJoinJobDialog('selected')">
-            Tạo từ link đã chọn
-          </v-btn>
-          <v-btn prepend-icon="mdi-select-all" color="primary" variant="tonal" @click="openJoinJobDialog('all')">
-            Tạo từ tất cả link hợp lệ
-          </v-btn>
-        </div>
-        <div v-if="!joinJobs.length" class="text-caption text-medium-emphasis">Chưa có job auto join.</div>
-        <div v-for="job in joinJobs" :key="job.id" class="join-job-row">
-          <div class="d-flex align-center gap-2 flex-wrap">
-            <v-chip size="small" :color="joinJobStateColor(job.state)" variant="tonal">{{ joinJobStateText(job.state) }}</v-chip>
-            <span class="font-weight-medium">{{ accountName(job.zaloAccountId) }}</span>
-            <span class="text-caption text-medium-emphasis">{{ job.linkIds?.length ?? 0 }} link · tối đa {{ job.maxPerDay }}/ngày · {{ joinJobDelayLabel(job) }}</span>
-            <v-spacer />
-            <v-btn v-if="['queued', 'running', 'waiting'].includes(job.state)" size="small" color="warning" variant="outlined" :loading="actionLoading" @click="stopJoinJob(job.id)">Dừng</v-btn>
-            <v-btn v-else size="small" color="primary" variant="outlined" :loading="actionLoading" @click="startJoinJob(job.id)">Start</v-btn>
-            <v-btn size="small" variant="text" icon="mdi-pencil" :disabled="['queued', 'running'].includes(job.state)" @click="editJoinJob(job)" />
-            <v-btn size="small" variant="text" color="error" icon="mdi-delete-outline" :loading="actionLoading" @click="deleteJoinJob(job.id)" />
-          </div>
-          <div class="text-caption text-medium-emphasis">
-            Đã join {{ job.joined ?? 0 }} · bỏ qua {{ job.skipped ?? 0 }} · lỗi {{ job.failed ?? 0 }}
-            <span v-if="job.nextRunAt"> · chạy lại {{ formatTime(job.nextRunAt) }}</span>
-            <span v-if="job.lastError" class="text-error"> · {{ job.lastError }}</span>
-          </div>
-          <div v-if="job.logs?.length" class="join-job-log text-caption">
-            <div v-for="log in job.logs.slice(0, 5)" :key="log.id">
-              {{ formatTime(log.createdAt) }} · {{ joinJobLogText(log.state) }} · {{ shortId(log.linkId) }}
-              <span v-if="log.error" class="text-error"> · {{ log.error }}</span>
+          class="gl-account-select"
+          @update:model-value="onAccountChange"
+        >
+          <template #selection="{ item }">
+            <div class="d-flex align-center gap-2 text-truncate">
+              <span class="gl-status-dot" :class="acctOnline(item) ? 'online' : 'offline'" />
+              <span class="text-truncate">{{ accountName(selectedAccountId) }}</span>
             </div>
-          </div>
+          </template>
+          <template #item="{ props: itemProps, item }">
+            <v-list-item v-bind="itemProps">
+              <template #append>
+                <v-chip
+                  size="x-small"
+                  :color="acctOnline(item) ? 'success' : 'error'"
+                  variant="tonal"
+                >
+                  {{ acctOnline(item) ? 'Online' : 'Offline' }}
+                </v-chip>
+              </template>
+            </v-list-item>
+          </template>
+        </v-select>
+        <v-btn prepend-icon="mdi-refresh" variant="outlined" :loading="loading" @click="reload">
+          Tải lại
+        </v-btn>
+        <v-btn prepend-icon="mdi-file-excel" color="success" variant="outlined" :disabled="!links.length" @click="exportExcel()">
+          Xuất Excel
+        </v-btn>
+      </div>
+    </div>
+
+    <!-- Thanh tab chuẩn mới -->
+    <div class="gl-tabs-bar px-6 pt-3">
+      <v-tabs v-model="activeTab" color="primary" density="comfortable">
+        <v-tab value="list" prepend-icon="mdi-format-list-bulleted">
+          1. Danh sách link
+          <v-chip v-if="links.length" size="x-small" color="primary" variant="tonal" class="ml-2">
+            {{ links.length }}
+          </v-chip>
+        </v-tab>
+        <v-tab value="import" prepend-icon="mdi-file-import-outline">
+          2. Import &amp; Kiểm tra
+        </v-tab>
+        <v-tab value="discover" prepend-icon="mdi-radar">
+          3. Quét link từ tin nhắn
+          <v-chip v-if="discoveryRows.length" size="x-small" color="primary" variant="tonal" class="ml-2">
+            {{ discoveryRows.length }}
+          </v-chip>
+        </v-tab>
+        <v-tab value="autoJoin" prepend-icon="mdi-calendar-clock-outline">
+          4. Auto tham gia nhóm
+          <v-chip v-if="joinJobs.length" size="x-small" color="primary" variant="tonal" class="ml-2">
+            {{ joinJobs.length }}
+          </v-chip>
+        </v-tab>
+      </v-tabs>
+    </div>
+
+    <div class="mkt-body d-flex flex-column gap-4">
+      <!-- ════════ TAB 1: DANH SÁCH LINK ════════ -->
+      <template v-if="activeTab === 'list'">
+        <div class="stat-grid">
+          <button
+            v-for="item in statItems"
+            :key="item.label"
+            type="button"
+            class="mstat gl-stat-btn"
+            :class="{ 'is-active': item.active }"
+            @click="applyStatPreset(item.preset)"
+          >
+            <div class="mv num">{{ (item.value ?? 0).toLocaleString('vi-VN') }}</div>
+            <div class="ml">{{ item.label }}</div>
+          </button>
         </div>
-      </v-card-text>
-    </v-card>
+
+        <v-card variant="outlined" class="pa-4">
+          <div class="gl-filter-grid">
+            <v-text-field
+              v-model="filters.q"
+              label="Tìm link / tên nhóm"
+              prepend-inner-icon="mdi-magnify"
+              density="compact"
+              variant="outlined"
+              clearable
+              hide-details
+              @keyup.enter="reload"
+            />
+            <v-select
+              v-model="filters.linkStatus"
+              :items="linkStatusOptions"
+              item-title="title"
+              item-value="value"
+              label="Tình trạng link"
+              density="compact"
+              variant="outlined"
+              hide-details
+            />
+            <v-select
+              v-model="filters.joinStatus"
+              :items="joinStatusOptions"
+              item-title="title"
+              item-value="value"
+              label="Trạng thái Join"
+              density="compact"
+              variant="outlined"
+              hide-details
+            />
+            <v-select
+              v-model="filters.canViewMembers"
+              :items="yesNoUnknownOptions"
+              item-title="title"
+              item-value="value"
+              label="Xem thành viên"
+              density="compact"
+              variant="outlined"
+              hide-details
+            />
+            <v-select
+              v-model="filters.canSendMessage"
+              :items="yesNoUnknownOptions"
+              item-title="title"
+              item-value="value"
+              label="Quyền nhắn tin"
+              density="compact"
+              variant="outlined"
+              hide-details
+            />
+            <v-select
+              v-model="filters.membershipStatus"
+              :items="membershipOptions"
+              item-title="title"
+              item-value="value"
+              label="Trạng thái nick"
+              density="compact"
+              variant="outlined"
+              hide-details
+            />
+          </div>
+
+          <div class="gl-filter-bar mt-3">
+            <v-btn color="primary" variant="flat" prepend-icon="mdi-filter-check-outline" @click="reload">
+              Áp dụng lọc
+            </v-btn>
+            <v-btn variant="outlined" @click="resetLinkFilters">Đặt lại</v-btn>
+            <v-spacer />
+            <v-btn
+              prepend-icon="mdi-magnify-scan"
+              variant="outlined"
+              :loading="checking"
+              :disabled="!tableLinks.length || checking"
+              @click="checkVisible"
+            >
+              {{ checking ? `Đang kiểm tra ${checkProgress.done}/${checkProgress.total}` : 'Kiểm tra tất cả đang lọc' }}
+            </v-btn>
+            <v-btn
+              prepend-icon="mdi-check-all"
+              variant="outlined"
+              :loading="checking"
+              :disabled="!selected.length || checking"
+              @click="checkSelected"
+            >
+              Kiểm tra đã chọn
+            </v-btn>
+            <v-btn
+              prepend-icon="mdi-select-all"
+              variant="outlined"
+              :disabled="!tableLinks.length || joiningSelected"
+              @click="selectAllLinks"
+            >
+              Chọn tất cả đang lọc
+            </v-btn>
+            <v-btn
+              prepend-icon="mdi-close-box-multiple-outline"
+              variant="text"
+              :disabled="!selected.length || joiningSelected"
+              @click="clearSelectedLinks"
+            >
+              Bỏ chọn
+            </v-btn>
+          </div>
+        </v-card>
+
+        <v-card v-if="checkProgress.total" variant="outlined" class="pa-3">
+          <div class="d-flex align-center text-caption text-medium-emphasis mb-1">
+            <span>{{ checkSummary }}</span>
+            <v-spacer />
+            <span class="font-weight-bold">{{ checkProgress.done }}/{{ checkProgress.total }}</span>
+            <v-btn
+              v-if="checking"
+              size="x-small"
+              color="error"
+              variant="tonal"
+              class="ml-2"
+              @click="stopRequested = true"
+            >
+              Dừng
+            </v-btn>
+          </div>
+          <v-progress-linear :model-value="checkPercent" height="6" rounded color="primary" />
+          <div v-if="checking && checkProgress.current" class="text-caption text-medium-emphasis text-truncate mt-1">
+            Đang kiểm tra: {{ checkProgress.current }}
+          </div>
+        </v-card>
+
+        <v-card variant="outlined" class="table-card">
+          <v-data-table
+            v-model="selected"
+            :headers="headers"
+            :items="tableLinks"
+            :loading="loading"
+            item-value="id"
+            show-select
+            select-strategy="all"
+            density="comfortable"
+            :items-per-page="10"
+            :items-per-page-options="[10, 20, 50]"
+            items-per-page-text="Dòng/trang"
+            class="link-table"
+          >
+            <template #item.group="{ item }">
+              <div class="py-1">
+                <div class="font-weight-medium">{{ item.groupName || item.normalizedLink }}</div>
+                <div class="text-caption text-medium-emphasis d-flex align-center gap-1">
+                  <span class="text-truncate">{{ item.normalizedLink }}</span>
+                  <v-btn icon="mdi-open-in-new" size="x-small" variant="text" :href="item.normalizedLink" target="_blank" />
+                </div>
+                <div v-if="item.groupId" class="text-caption text-medium-emphasis">ID: {{ item.groupId }}</div>
+              </div>
+            </template>
+            <template #item.memberCount="{ item }">
+              <span>{{ item.memberCount ?? '-' }}</span>
+            </template>
+            <template #item.canViewMembers="{ item }">
+              <v-chip size="small" :color="boolColor(item.canViewMembers)" variant="tonal">{{ boolText(item.canViewMembers) }}</v-chip>
+            </template>
+            <template #item.canSendMessage="{ item }">
+              <v-chip size="small" :color="boolColor(item.canSendMessage)" variant="tonal">{{ boolText(item.canSendMessage) }}</v-chip>
+            </template>
+            <template #item.accountMembershipStatus="{ item }">
+              <v-chip size="small" :color="membershipColor(item.accountMembershipStatus)" variant="tonal">{{ membershipText(item.accountMembershipStatus) }}</v-chip>
+            </template>
+            <template #item.linkStatus="{ item }">
+              <v-chip size="small" :color="linkColor(item.linkStatus)" variant="tonal">{{ linkText(item.linkStatus) }}</v-chip>
+            </template>
+            <template #item.joinStatus="{ item }">
+              <v-chip size="small" :color="joinColor(item.joinStatus)" variant="tonal">{{ joinText(item.joinStatus) }}</v-chip>
+            </template>
+            <template #item.lastCheckedAt="{ item }">
+              <span class="text-caption">{{ formatTime(item.lastCheckedAt) }}</span>
+            </template>
+            <template #item.actions="{ item }">
+              <div class="d-flex gap-2">
+                <v-btn size="small" variant="outlined" :loading="checkingId === item.id" :disabled="checking" @click="checkOne(item)">Kiểm tra</v-btn>
+                <v-btn size="small" color="success" :disabled="joinDisabled(item)" :loading="joiningId === item.id" @click="joinOne(item)">Tham gia</v-btn>
+              </div>
+            </template>
+            <template #item.lastError="{ item }">
+              <span class="text-caption text-error">{{ item.lastError || '' }}</span>
+            </template>
+          </v-data-table>
+
+          <div class="d-flex align-center gap-2 px-4 py-3 border-t gl-sticky-bar flex-wrap">
+            <span class="text-body-2 font-weight-medium">
+              Đã chọn <b class="text-primary">{{ selected.length }}</b> link
+              <span class="text-caption text-medium-emphasis">· có thể tham gia <b>{{ selectedJoinableRows.length }}</b></span>
+            </span>
+            <v-text-field
+              v-model.number="manualJoinDelayMinSeconds"
+              type="number"
+              min="10"
+              max="60"
+              step="1"
+              label="Delay join từ (giây)"
+              density="compact"
+              variant="outlined"
+              hide-details
+              style="max-width: 150px"
+            />
+            <v-text-field
+              v-model.number="manualJoinDelayMaxSeconds"
+              type="number"
+              min="10"
+              max="60"
+              step="1"
+              label="đến (giây)"
+              density="compact"
+              variant="outlined"
+              hide-details
+              style="max-width: 120px"
+            />
+            <span v-if="joiningSelected" class="text-caption text-medium-emphasis">
+              Đang xử lý {{ joinProgress.done }}/{{ joinProgress.total }}
+              <span v-if="joinProgress.current"> · {{ joinProgress.current }}</span>
+            </span>
+            <v-spacer />
+            <v-btn
+              size="small"
+              color="primary"
+              variant="outlined"
+              prepend-icon="mdi-calendar-clock-outline"
+              :disabled="!selected.length || joiningSelected"
+              @click="openJoinJobDialog('selected')"
+            >
+              Tạo Auto Join từ đã chọn
+            </v-btn>
+            <v-btn
+              size="small"
+              color="success"
+              variant="flat"
+              prepend-icon="mdi-login-variant"
+              :disabled="!selectedJoinableRows.length || joiningSelected || checking"
+              :loading="joiningSelected"
+              @click="joinSelected"
+            >
+              Tham gia đã chọn
+            </v-btn>
+            <v-btn
+              size="small"
+              color="success"
+              variant="outlined"
+              prepend-icon="mdi-file-excel"
+              :disabled="!selected.length || joiningSelected"
+              @click="exportExcel(true)"
+            >
+              Xuất Excel đã chọn
+            </v-btn>
+            <v-btn size="small" variant="text" :disabled="!selected.length || joiningSelected" @click="selected = []">
+              Bỏ chọn
+            </v-btn>
+          </div>
+        </v-card>
+      </template>
+
+      <!-- ════════ TAB 2: IMPORT & KIỂM TRA LINK ════════ -->
+      <template v-else-if="activeTab === 'import'">
+        <v-card variant="outlined">
+          <v-card-title class="d-flex align-center gap-2 border-b px-5 py-3 text-subtitle-1 font-weight-bold">
+            <v-icon icon="mdi-file-import-outline" size="20" color="primary" />
+            Nhập danh sách link nhóm Zalo
+            <v-spacer />
+            <v-chip variant="tonal" color="primary" size="small">{{ importLinkCount }} link sẵn sàng</v-chip>
+          </v-card-title>
+          <v-card-text class="d-flex flex-column gap-3 pt-4">
+            <v-textarea
+              v-model="importText"
+              label="Paste danh sách link nhóm (zalo.me/g/...), mỗi dòng 1 link"
+              rows="6"
+              variant="outlined"
+              hide-details
+            />
+            <div class="gl-import-grid">
+              <v-file-input
+                v-model="importFiles"
+                accept=".txt,.csv,.xlsx"
+                label="Import từ file TXT / CSV / XLSX"
+                variant="outlined"
+                density="compact"
+                prepend-icon="mdi-file-upload"
+                show-size
+                hide-details
+                @update:model-value="readFiles"
+              />
+              <v-text-field
+                v-model.number="checkDelayMs"
+                type="number"
+                min="0"
+                max="5000"
+                step="100"
+                label="Delay check mỗi link (ms)"
+                variant="outlined"
+                density="compact"
+                hide-details
+              />
+            </div>
+            <div class="d-flex align-center gap-2 flex-wrap pt-1">
+              <v-btn prepend-icon="mdi-clipboard-text-outline" variant="outlined" @click="pasteClipboard">
+                Paste từ clipboard
+              </v-btn>
+              <v-btn prepend-icon="mdi-format-list-bulleted" variant="outlined" @click="activeTab = 'list'">
+                Xem danh sách link →
+              </v-btn>
+              <v-spacer />
+              <v-btn v-if="checking" prepend-icon="mdi-stop" color="error" variant="tonal" @click="stopRequested = true">
+                Dừng tra cứu
+              </v-btn>
+              <v-btn prepend-icon="mdi-magnify" color="primary" variant="flat" :loading="checking" :disabled="!canScan" @click="scanPastedLinks">
+                Lưu + kiểm tra link
+              </v-btn>
+            </div>
+          </v-card-text>
+        </v-card>
+
+        <v-card v-if="checkProgress.total" variant="outlined" class="pa-4">
+          <div class="d-flex align-center text-body-2 mb-2">
+            <span class="font-weight-medium">{{ checkSummary }}</span>
+            <v-spacer />
+            <span class="font-weight-bold text-primary">{{ checkProgress.done }}/{{ checkProgress.total }} ({{ checkPercent }}%)</span>
+          </div>
+          <v-progress-linear :model-value="checkPercent" height="8" rounded color="primary" />
+          <div v-if="checking && checkProgress.current" class="text-caption text-medium-emphasis text-truncate mt-2">
+            Đang kiểm tra: {{ checkProgress.current }}
+          </div>
+        </v-card>
+      </template>
+
+      <!-- ════════ TAB 3: QUÉT LINK TỪ TIN NHẮN ════════ -->
+      <template v-else-if="activeTab === 'discover'">
+        <v-card variant="outlined">
+          <v-card-title class="d-flex align-center gap-2 flex-wrap border-b px-5 py-3 text-subtitle-1 font-weight-bold">
+            <v-icon icon="mdi-message-search-outline" size="20" color="primary" />
+            Cấu hình quét link từ tin nhắn đã lưu
+            <v-spacer />
+            <v-chip size="small" color="primary" variant="tonal">
+              Hôm nay {{ discoveryStats.todayJoins ?? 0 }} join
+            </v-chip>
+          </v-card-title>
+          <v-card-text class="d-flex flex-column gap-3 pt-4">
+            <div class="gl-discover-grid">
+              <v-select
+                v-model="discoveryScope"
+                :items="discoveryScopeOptions"
+                item-title="title"
+                item-value="value"
+                label="Phạm vi quét"
+                variant="outlined"
+                density="compact"
+                hide-details
+              />
+              <v-select
+                v-model="discoveryPlatform"
+                :items="discoveryPlatformOptions"
+                item-title="title"
+                item-value="value"
+                label="Nền tảng"
+                variant="outlined"
+                density="compact"
+                hide-details
+                @update:model-value="loadDiscoveries"
+              />
+              <v-text-field
+                v-model.number="discoveryDays"
+                type="number"
+                min="1"
+                max="3650"
+                label="Số ngày"
+                variant="outlined"
+                density="compact"
+                hide-details
+              />
+              <v-text-field
+                v-model.number="discoveryLimit"
+                type="number"
+                min="1"
+                max="50000"
+                step="500"
+                label="Số tin quét"
+                variant="outlined"
+                density="compact"
+                hide-details
+              />
+            </div>
+
+            <div class="d-flex align-center gap-3 flex-wrap">
+              <v-switch
+                v-model="discoveryAutoCheck"
+                label="Tự động kiểm tra link Zalo sau khi quét"
+                color="primary"
+                density="compact"
+                hide-details
+              />
+              <v-spacer />
+              <v-btn prepend-icon="mdi-refresh" variant="outlined" :loading="loading" @click="loadDiscoveries">
+                Làm mới
+              </v-btn>
+              <v-btn
+                prepend-icon="mdi-radar"
+                color="primary"
+                variant="flat"
+                :loading="crawlingDiscoveries"
+                :disabled="!canCrawlDiscoveries || crawlingDiscoveries"
+                @click="crawlDiscoveries()"
+              >
+                Quét tin nhắn
+              </v-btn>
+            </div>
+
+            <v-alert v-if="crawlResult.message" :type="crawlResult.type" variant="tonal" density="compact" role="status">
+              {{ crawlResult.message }}
+            </v-alert>
+          </v-card-text>
+        </v-card>
+
+        <div class="d-flex align-center gap-3 flex-wrap">
+          <v-btn-toggle
+            v-model="discoverSubTab"
+            color="primary"
+            variant="outlined"
+            density="comfortable"
+            divided
+            mandatory
+          >
+            <v-btn value="links" prepend-icon="mdi-link-variant">
+              Link đã quét từ tin nhắn ({{ discoveryRows.length }})
+            </v-btn>
+            <v-btn value="groups" prepend-icon="mdi-forum-outline">
+              Danh sách nhóm nguồn quét ({{ crawlGroupRows.length }})
+            </v-btn>
+          </v-btn-toggle>
+          <v-spacer />
+          <template v-if="discoverSubTab === 'groups'">
+            <v-chip variant="tonal" size="small">Nhóm: {{ crawlGroupStats.totalGroups ?? 0 }}</v-chip>
+            <v-chip variant="tonal" size="small" color="success">Đã quét: {{ crawlGroupStats.crawledGroups ?? 0 }}</v-chip>
+            <v-chip variant="tonal" size="small" color="warning">Chưa quét: {{ crawlGroupStats.uncrawledGroups ?? 0 }}</v-chip>
+          </template>
+        </div>
+
+        <v-card v-if="discoverSubTab === 'links'" variant="outlined" class="table-card">
+          <div ref="discoveriesEl" class="result-head px-4 py-3 border-b">
+            <div class="d-flex align-center gap-2">
+              <v-icon icon="mdi-link-variant" size="20" color="primary" />
+              <div class="font-weight-bold">Link đã quét từ tin nhắn</div>
+            </div>
+            <v-chip size="small" color="primary" variant="tonal">{{ discoveryRows.length }} link đang hiển thị</v-chip>
+          </div>
+          <div class="pa-4 d-flex flex-column gap-3">
+            <div class="stat-grid">
+              <div v-for="item in discoveryStatItems" :key="item.label" class="mstat">
+                <div class="mv num">{{ (item.value ?? 0).toLocaleString('vi-VN') }}</div>
+                <div class="ml">{{ item.label }}</div>
+              </div>
+            </div>
+            <v-data-table
+              :headers="discoveryHeaders"
+              :items="discoveryRows"
+              :loading="loading"
+              item-value="id"
+              density="comfortable"
+              :items-per-page="10"
+              :items-per-page-options="[10, 20, 50]"
+              items-per-page-text="Dòng/trang"
+              class="discovery-table"
+            >
+              <template #item.account="{ item }">
+                <span>{{ accountName(item.zaloAccountId) }}</span>
+              </template>
+              <template #item.link="{ item }">
+                <div class="py-1">
+                  <div class="font-weight-medium">{{ item.title || item.normalizedUrl }}</div>
+                  <div class="text-caption text-medium-emphasis d-flex align-center gap-1">
+                    <v-chip size="x-small" :color="platformColor(item.platform)" variant="tonal">{{ platformText(item.platform) }}</v-chip>
+                    <span class="text-truncate">{{ item.normalizedUrl }}</span>
+                    <v-btn icon="mdi-open-in-new" size="x-small" variant="text" :href="item.normalizedUrl" target="_blank" />
+                  </div>
+                </div>
+              </template>
+              <template #item.source="{ item }">
+                <div class="text-caption">
+                  <div>{{ item.sourceThreadName || item.sourceThreadId || '-' }}</div>
+                  <div class="text-medium-emphasis text-truncate">{{ item.sourceSnippet }}</div>
+                </div>
+              </template>
+              <template #item.checkStatus="{ item }">
+                <v-chip size="small" :color="linkColor(item.checkStatus)" variant="tonal">{{ linkText(item.checkStatus) }}</v-chip>
+              </template>
+              <template #item.canSendMessage="{ item }">
+                <v-chip size="small" :color="boolColor(item.canSendMessage)" variant="tonal">{{ boolText(item.canSendMessage) }}</v-chip>
+              </template>
+              <template #item.messageSentAt="{ item }">
+                <span class="text-caption">{{ formatTime(item.messageSentAt) }}</span>
+              </template>
+              <template #item.actions="{ item }">
+                <v-btn
+                  size="small"
+                  color="success"
+                  :disabled="!canJoinDiscovered(item)"
+                  :loading="joiningId === `discovery:${item.id}`"
+                  @click="joinDiscovered(item)"
+                >
+                  Tham gia
+                </v-btn>
+              </template>
+            </v-data-table>
+          </div>
+        </v-card>
+
+        <v-card v-else variant="outlined" class="table-card">
+          <div class="d-flex align-center gap-2 px-4 py-3 border-b flex-wrap">
+            <div class="font-weight-bold d-flex align-center gap-2">
+              <v-icon icon="mdi-forum-outline" size="20" color="primary" />
+              Nhóm nguồn tin nhắn
+            </div>
+            <v-spacer />
+            <v-btn
+              size="small"
+              variant="outlined"
+              :loading="crawlingDiscoveries"
+              :disabled="!selectedCrawlGroups.length || crawlingDiscoveries"
+              @click="crawlSelectedGroups"
+            >
+              Quét nhóm đã chọn ({{ selectedCrawlGroups.length }})
+            </v-btn>
+            <v-btn
+              size="small"
+              color="primary"
+              variant="tonal"
+              :loading="crawlingDiscoveries"
+              :disabled="!crawlGroupRows.length || crawlingDiscoveries"
+              @click="crawlAllGroups"
+            >
+              Quét tất cả nhóm hiển thị
+            </v-btn>
+          </div>
+          <v-data-table
+            v-model="selectedCrawlGroups"
+            :headers="crawlGroupHeaders"
+            :items="crawlGroupRows"
+            :loading="loading"
+            item-value="conversationId"
+            show-select
+            density="compact"
+            :items-per-page="10"
+            :items-per-page-options="[10, 20, 50]"
+            items-per-page-text="Dòng/trang"
+            class="crawl-group-table"
+          >
+            <template #item.group="{ item }">
+              <div class="py-1">
+                <div class="font-weight-medium">{{ item.groupName || item.sourceThreadName || item.externalThreadId || item.sourceThreadId || item.conversationId }}</div>
+                <div class="text-caption text-medium-emphasis">{{ item.externalThreadId || item.sourceThreadId }}</div>
+              </div>
+            </template>
+            <template #item.account="{ item }">
+              <span>{{ accountName(item.zaloAccountId) }}</span>
+            </template>
+            <template #item.lastCrawledAt="{ item }">
+              <span class="text-caption">{{ formatTime(item.lastCrawledAt) || 'Chưa quét' }}</span>
+            </template>
+          </v-data-table>
+        </v-card>
+      </template>
+
+      <!-- ════════ TAB 4: AUTO THAM GIA NHÓM ════════ -->
+      <template v-else-if="activeTab === 'autoJoin'">
+        <v-card variant="outlined">
+          <v-card-title class="d-flex align-center gap-2 flex-wrap border-b px-5 py-3 text-subtitle-1 font-weight-bold">
+            <v-icon icon="mdi-calendar-clock-outline" size="20" color="primary" />
+            Lập lịch Auto tham gia nhóm
+            <v-chip size="small" variant="tonal" color="primary">{{ joinJobs.length }} job</v-chip>
+            <v-spacer />
+            <v-btn prepend-icon="mdi-refresh" size="small" variant="outlined" :loading="loading" @click="loadJoinJobs">
+              Làm mới job
+            </v-btn>
+          </v-card-title>
+          <v-card-text class="d-flex flex-column gap-3 pt-4">
+            <v-alert type="info" variant="tonal" density="compact" icon="mdi-information-outline">
+              Mỗi job chạy riêng theo nick, lấy link theo tiêu chí đã chọn. Đủ hạn mức ngày sẽ tự nghỉ chờ sang ngày sau.
+            </v-alert>
+            <div class="d-flex align-center gap-2 flex-wrap">
+              <v-chip variant="tonal">Đang chọn ở Danh sách link: <b class="ml-1">{{ selected.length }}</b></v-chip>
+              <v-spacer />
+              <v-btn
+                prepend-icon="mdi-playlist-check"
+                color="primary"
+                variant="outlined"
+                :disabled="!selected.length"
+                @click="openJoinJobDialog('selected')"
+              >
+                Tạo từ link đã chọn
+              </v-btn>
+              <v-btn
+                prepend-icon="mdi-select-all"
+                color="primary"
+                variant="flat"
+                @click="openJoinJobDialog('all')"
+              >
+                Tạo từ tất cả link hợp lệ
+              </v-btn>
+            </div>
+
+            <div v-if="!joinJobs.length" class="py-8 text-center text-medium-emphasis">
+              <v-icon size="40" color="primary" class="mb-2">mdi-calendar-blank-outline</v-icon>
+              <div class="text-body-1 font-weight-medium">Chưa có job auto tham gia nào</div>
+              <div class="text-caption mt-1">Chọn link ở Tab 1 hoặc bấm "Tạo từ tất cả link hợp lệ" ở trên.</div>
+            </div>
+
+            <div v-for="job in joinJobs" :key="job.id" class="join-job-row">
+              <div class="d-flex align-center gap-2 flex-wrap">
+                <v-chip size="small" :color="joinJobStateColor(job.state)" variant="tonal">{{ joinJobStateText(job.state) }}</v-chip>
+                <span class="font-weight-bold">{{ accountName(job.zaloAccountId) }}</span>
+                <span class="text-caption text-medium-emphasis">
+                  {{ job.linkIds?.length ?? 0 }} link · tối đa {{ job.maxPerDay }}/ngày · {{ joinJobDelayLabel(job) }}
+                </span>
+                <v-spacer />
+                <v-btn
+                  v-if="['queued', 'running', 'waiting'].includes(job.state)"
+                  size="small"
+                  color="warning"
+                  variant="outlined"
+                  prepend-icon="mdi-stop"
+                  :loading="actionLoading"
+                  @click="stopJoinJob(job.id)"
+                >
+                  Dừng
+                </v-btn>
+                <v-btn
+                  v-else
+                  size="small"
+                  color="primary"
+                  variant="flat"
+                  prepend-icon="mdi-play"
+                  :loading="actionLoading"
+                  @click="startJoinJob(job.id)"
+                >
+                  Chạy
+                </v-btn>
+                <v-btn size="small" variant="outlined" icon="mdi-pencil" :disabled="['queued', 'running'].includes(job.state)" @click="editJoinJob(job)" />
+                <v-btn size="small" variant="text" color="error" icon="mdi-delete-outline" :loading="actionLoading" @click="deleteJoinJob(job.id)" />
+              </div>
+
+              <v-progress-linear
+                :model-value="joinJobProgress(job)"
+                height="6"
+                rounded
+                color="primary"
+                class="my-2"
+              />
+
+              <div class="text-caption text-medium-emphasis">
+                Đã join <b class="text-success">{{ job.joined ?? 0 }}</b> · bỏ qua <b>{{ job.skipped ?? 0 }}</b> · lỗi <b class="text-error">{{ job.failed ?? 0 }}</b>
+                <span v-if="job.nextRunAt"> · chạy lại {{ formatTime(job.nextRunAt) }}</span>
+                <span v-if="job.lastError" class="text-error font-weight-medium"> · {{ job.lastError }}</span>
+              </div>
+
+              <div v-if="job.logs?.length" class="join-job-log text-caption">
+                <div v-for="log in job.logs.slice(0, 5)" :key="log.id">
+                  {{ formatTime(log.createdAt) }} · <b>{{ joinJobLogText(log.state) }}</b> · {{ shortId(log.linkId) }}
+                  <span v-if="log.error" class="text-error"> · {{ log.error }}</span>
+                </div>
+              </div>
+            </div>
+          </v-card-text>
+        </v-card>
+      </template>
+    </div>
 
     <v-dialog v-model="joinJobDialog" max-width="560">
       <v-card>
@@ -200,409 +840,7 @@
       </v-card>
     </v-dialog>
 
-    <v-card variant="outlined" class="table-card">
-      <v-card-title class="d-flex align-center gap-2 flex-wrap">
-        <v-icon icon="mdi-message-search-outline" size="20" />
-        Quét link từ tin nhắn đã lưu
-        <v-spacer />
-        <v-chip size="small" color="primary" variant="tonal">
-          Hôm nay {{ discoveryStats.todayJoins ?? 0 }} join
-        </v-chip>
-      </v-card-title>
-      <v-card-text class="d-flex flex-column gap-3">
-        <div class="d-flex align-center gap-3 flex-wrap">
-          <v-select
-            v-model="discoveryScope"
-            :items="discoveryScopeOptions"
-            item-title="title"
-            item-value="value"
-            label="Phạm vi quét"
-            variant="outlined"
-            density="compact"
-            hide-details
-            style="max-width: 220px"
-          />
-          <v-select
-            v-model="discoveryPlatform"
-            :items="discoveryPlatformOptions"
-            item-title="title"
-            item-value="value"
-            label="Nền tảng"
-            variant="outlined"
-            density="compact"
-            hide-details
-            style="max-width: 170px"
-            @update:model-value="loadDiscoveries"
-          />
-          <v-text-field
-            v-model.number="discoveryDays"
-            type="number"
-            min="1"
-            max="3650"
-            label="Số ngày"
-            variant="outlined"
-            density="compact"
-            hide-details
-            style="max-width: 130px"
-          />
-          <v-text-field
-            v-model.number="discoveryLimit"
-            type="number"
-            min="1"
-            max="50000"
-            step="500"
-            label="Số tin quét"
-            variant="outlined"
-            density="compact"
-            hide-details
-            style="max-width: 150px"
-          />
-          <v-switch
-            v-model="discoveryAutoCheck"
-            label="Check Zalo sau khi quét"
-            color="primary"
-            density="compact"
-            hide-details
-          />
-          <v-spacer />
-          <v-btn prepend-icon="mdi-refresh" variant="outlined" :loading="loading" @click="loadDiscoveries">Làm mới</v-btn>
-          <v-btn prepend-icon="mdi-link-variant" variant="outlined" :disabled="!discoveryRows.length" @click="scrollToDiscoveries">Xem link đã quét</v-btn>
-          <v-btn
-            prepend-icon="mdi-radar"
-            color="primary"
-            :loading="crawlingDiscoveries"
-            :disabled="!canCrawlDiscoveries || crawlingDiscoveries"
-            @click="crawlDiscoveries()"
-          >
-            Quét tin nhắn
-          </v-btn>
-        </div>
-
-        <div class="d-flex align-center gap-2 flex-wrap">
-          <v-chip variant="tonal">Nhóm: {{ crawlGroupStats.totalGroups ?? 0 }}</v-chip>
-          <v-chip variant="tonal" color="success">Đã quét: {{ crawlGroupStats.crawledGroups ?? 0 }}</v-chip>
-          <v-chip variant="tonal" color="warning">Chưa quét: {{ crawlGroupStats.uncrawledGroups ?? 0 }}</v-chip>
-          <v-spacer />
-          <v-btn size="small" variant="outlined" :loading="crawlingDiscoveries" :disabled="!selectedCrawlGroups.length || crawlingDiscoveries" @click="crawlSelectedGroups">Quét nhóm đã chọn</v-btn>
-          <v-btn size="small" color="primary" variant="tonal" :loading="crawlingDiscoveries" :disabled="!crawlGroupRows.length || crawlingDiscoveries" @click="crawlAllGroups">Quét tất cả nhóm hiển thị</v-btn>
-        </div>
-
-        <v-alert v-if="crawlResult.message" :type="crawlResult.type" variant="tonal" density="compact" role="status">
-          {{ crawlResult.message }}
-        </v-alert>
-
-        <v-data-table
-          v-model="selectedCrawlGroups"
-          :headers="crawlGroupHeaders"
-          :items="crawlGroupRows"
-          :loading="loading"
-          item-value="conversationId"
-          show-select
-          density="compact"
-          :items-per-page="5"
-          :items-per-page-options="[5, 8, 20, 50]"
-          items-per-page-text="Dòng/trang"
-          class="crawl-group-table"
-        >
-          <template #item.group="{ item }">
-            <div class="py-1">
-              <div class="font-weight-medium">{{ item.groupName || item.sourceThreadName || item.externalThreadId || item.sourceThreadId || item.conversationId }}</div>
-              <div class="text-caption text-medium-emphasis">{{ item.externalThreadId || item.sourceThreadId }}</div>
-            </div>
-          </template>
-          <template #item.account="{ item }">
-            <span>{{ accountName(item.zaloAccountId) }}</span>
-          </template>
-          <template #item.lastCrawledAt="{ item }">
-            <span class="text-caption">{{ formatTime(item.lastCrawledAt) || 'Chưa quét' }}</span>
-          </template>
-        </v-data-table>
-
-        <div ref="discoveriesEl" class="result-head">
-          <div class="d-flex align-center gap-2">
-            <v-icon icon="mdi-link-variant" size="20" />
-            <div class="font-weight-medium">Link đã quét từ tin nhắn</div>
-          </div>
-          <v-chip size="small" color="primary" variant="tonal">{{ discoveryRows.length }} link đang hiển thị</v-chip>
-        </div>
-
-        <div class="stat-grid">
-          <v-card v-for="item in discoveryStatItems" :key="item.label" variant="tonal" class="pa-3">
-            <div class="text-caption">{{ item.label }}</div>
-            <div class="text-h6">{{ item.value ?? 0 }}</div>
-          </v-card>
-        </div>
-
-        <v-data-table
-          :headers="discoveryHeaders"
-          :items="discoveryRows"
-          :loading="loading"
-          item-value="id"
-          density="comfortable"
-          :items-per-page="10"
-          :items-per-page-options="[10, 20, 50]"
-          items-per-page-text="Dòng/trang"
-          class="discovery-table"
-        >
-          <template #item.account="{ item }">
-            <span>{{ accountName(item.zaloAccountId) }}</span>
-          </template>
-          <template #item.link="{ item }">
-            <div class="py-1">
-              <div class="font-weight-medium">{{ item.title || item.normalizedUrl }}</div>
-              <div class="text-caption text-medium-emphasis d-flex align-center gap-1">
-                <v-chip size="x-small" :color="platformColor(item.platform)" variant="tonal">{{ platformText(item.platform) }}</v-chip>
-                <span class="text-truncate">{{ item.normalizedUrl }}</span>
-                <v-btn icon="mdi-open-in-new" size="x-small" variant="text" :href="item.normalizedUrl" target="_blank" />
-              </div>
-            </div>
-          </template>
-          <template #item.source="{ item }">
-            <div class="text-caption">
-              <div>{{ item.sourceThreadName || item.sourceThreadId || '-' }}</div>
-              <div class="text-medium-emphasis text-truncate">{{ item.sourceSnippet }}</div>
-            </div>
-          </template>
-          <template #item.checkStatus="{ item }">
-            <v-chip size="small" :color="linkColor(item.checkStatus)" variant="tonal">{{ linkText(item.checkStatus) }}</v-chip>
-          </template>
-          <template #item.canSendMessage="{ item }">
-            <v-chip size="small" :color="boolColor(item.canSendMessage)" variant="tonal">{{ boolText(item.canSendMessage) }}</v-chip>
-          </template>
-          <template #item.messageSentAt="{ item }">
-            <span class="text-caption">{{ formatTime(item.messageSentAt) }}</span>
-          </template>
-          <template #item.actions="{ item }">
-            <v-btn
-              size="small"
-              color="success"
-              :disabled="!canJoinDiscovered(item)"
-              :loading="joiningId === `discovery:${item.id}`"
-              @click="joinDiscovered(item)"
-            >
-              Tham gia
-            </v-btn>
-          </template>
-        </v-data-table>
-      </v-card-text>
-    </v-card>
-
-    <v-card variant="outlined" class="table-card">
-      <div class="d-flex align-center gap-3 pa-3 flex-wrap">
-        <v-text-field
-          v-model="filters.q"
-          label="Tìm link/tên nhóm"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 260px"
-          @keyup.enter="reload"
-        />
-        <v-select
-          v-model="filters.linkStatus"
-          :items="linkStatusOptions"
-          item-title="title"
-          item-value="value"
-          label="Tình trạng link"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 190px"
-        />
-        <v-select
-          v-model="filters.joinStatus"
-          :items="joinStatusOptions"
-          item-title="title"
-          item-value="value"
-          label="Join"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 180px"
-        />
-        <v-select
-          v-model="filters.canViewMembers"
-          :items="yesNoUnknownOptions"
-          item-title="title"
-          item-value="value"
-          label="Xem TV"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 160px"
-        />
-        <v-select
-          v-model="filters.canSendMessage"
-          :items="yesNoUnknownOptions"
-          item-title="title"
-          item-value="value"
-          label="Nhắn tin"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 160px"
-        />
-        <v-select
-          v-model="filters.membershipStatus"
-          :items="membershipOptions"
-          item-title="title"
-          item-value="value"
-          label="Nick này"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 190px"
-        />
-        <v-btn color="primary" variant="tonal" @click="reload">Lọc</v-btn>
-        <v-spacer />
-        <v-btn
-          prepend-icon="mdi-magnify-scan"
-          variant="outlined"
-          :loading="checking"
-          :disabled="!tableLinks.length || checking"
-          @click="checkVisible"
-        >
-          {{ checking ? `Đang kiểm tra ${checkProgress.done}/${checkProgress.total}` : 'Kiểm tra tất cả đang lọc' }}
-        </v-btn>
-        <v-btn
-          prepend-icon="mdi-check-all"
-          variant="outlined"
-          :loading="checking"
-          :disabled="!selected.length || checking"
-          @click="checkSelected"
-        >
-          Kiểm tra đã chọn
-        </v-btn>
-        <v-btn prepend-icon="mdi-select-all" variant="outlined" :disabled="!tableLinks.length || joiningSelected" @click="selectAllLinks">Chọn tất cả link đang lọc</v-btn>
-        <v-btn prepend-icon="mdi-close-box-multiple-outline" variant="text" :disabled="!selected.length || joiningSelected" @click="clearSelectedLinks">Bỏ chọn tất cả</v-btn>
-      </div>
-      <div v-if="checkProgress.total" class="link-check-progress px-3 pb-3">
-        <div class="d-flex align-center text-caption text-medium-emphasis">
-          <span>{{ checkSummary }}</span>
-          <v-spacer />
-          <span>{{ checkProgress.done }}/{{ checkProgress.total }}</span>
-        </div>
-        <v-progress-linear :model-value="checkPercent" height="6" rounded color="primary" />
-        <div v-if="checking && checkProgress.current" class="text-caption text-medium-emphasis text-truncate mt-1">
-          Đang kiểm tra: {{ checkProgress.current }}
-        </div>
-      </div>
-
-      <v-data-table
-        v-model="selected"
-        :headers="headers"
-        :items="tableLinks"
-        :loading="loading"
-        item-value="id"
-        show-select
-        select-strategy="all"
-        density="comfortable"
-        :items-per-page="10"
-        :items-per-page-options="[10, 20, 50]"
-        items-per-page-text="Dòng/trang"
-        class="link-table"
-      >
-        <template #item.group="{ item }">
-          <div class="py-1">
-            <div class="font-weight-medium">{{ item.groupName || item.normalizedLink }}</div>
-            <div class="text-caption text-medium-emphasis d-flex align-center gap-1">
-              <span class="text-truncate">{{ item.normalizedLink }}</span>
-              <v-btn icon="mdi-open-in-new" size="x-small" variant="text" :href="item.normalizedLink" target="_blank" />
-            </div>
-            <div v-if="item.groupId" class="text-caption text-medium-emphasis">ID: {{ item.groupId }}</div>
-          </div>
-        </template>
-        <template #item.memberCount="{ item }">
-          <span>{{ item.memberCount ?? '-' }}</span>
-        </template>
-        <template #item.canViewMembers="{ item }">
-          <v-chip size="small" :color="boolColor(item.canViewMembers)" variant="tonal">{{ boolText(item.canViewMembers) }}</v-chip>
-        </template>
-        <template #item.canSendMessage="{ item }">
-          <v-chip size="small" :color="boolColor(item.canSendMessage)" variant="tonal">{{ boolText(item.canSendMessage) }}</v-chip>
-        </template>
-        <template #item.accountMembershipStatus="{ item }">
-          <v-chip size="small" :color="membershipColor(item.accountMembershipStatus)" variant="tonal">{{ membershipText(item.accountMembershipStatus) }}</v-chip>
-        </template>
-        <template #item.linkStatus="{ item }">
-          <v-chip size="small" :color="linkColor(item.linkStatus)" variant="tonal">{{ linkText(item.linkStatus) }}</v-chip>
-        </template>
-        <template #item.joinStatus="{ item }">
-          <v-chip size="small" :color="joinColor(item.joinStatus)" variant="tonal">{{ joinText(item.joinStatus) }}</v-chip>
-        </template>
-        <template #item.lastCheckedAt="{ item }">
-          <span class="text-caption">{{ formatTime(item.lastCheckedAt) }}</span>
-        </template>
-        <template #item.actions="{ item }">
-          <div class="d-flex gap-2">
-            <v-btn size="small" variant="outlined" :loading="checkingId === item.id" :disabled="checking" @click="checkOne(item)">Kiểm tra</v-btn>
-            <v-btn size="small" color="success" :disabled="joinDisabled(item)" :loading="joiningId === item.id" @click="joinOne(item)">Tham gia</v-btn>
-          </div>
-        </template>
-        <template #item.lastError="{ item }">
-          <span class="text-caption text-error">{{ item.lastError || '' }}</span>
-        </template>
-      </v-data-table>
-
-      <div class="d-flex align-center gap-2 pa-3 border-t flex-wrap">
-        <span class="text-caption text-medium-emphasis">
-          Đã chọn {{ selected.length }} link · có thể tham gia {{ selectedJoinableRows.length }}
-        </span>
-        <v-text-field
-          v-model.number="manualJoinDelayMinSeconds"
-          type="number"
-          min="10"
-          max="60"
-          step="1"
-          label="Delay join từ (giây)"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 155px"
-        />
-        <v-text-field
-          v-model.number="manualJoinDelayMaxSeconds"
-          type="number"
-          min="10"
-          max="60"
-          step="1"
-          label="đến (giây)"
-          density="compact"
-          variant="outlined"
-          hide-details
-          style="max-width: 125px"
-        />
-        <span v-if="joiningSelected" class="text-caption text-medium-emphasis">
-          Đang xử lý {{ joinProgress.done }}/{{ joinProgress.total }}
-          <span v-if="joinProgress.current"> · {{ joinProgress.current }}</span>
-        </span>
-        <v-spacer />
-        <v-btn
-          size="small"
-          color="success"
-          variant="tonal"
-          prepend-icon="mdi-login-variant"
-          :disabled="!selectedJoinableRows.length || joiningSelected || checking"
-          :loading="joiningSelected"
-          @click="joinSelected"
-        >
-          Tham gia tất cả link đã chọn
-        </v-btn>
-        <v-btn
-          size="small"
-          color="success"
-          variant="outlined"
-          prepend-icon="mdi-file-excel"
-          :disabled="!selected.length || joiningSelected"
-          @click="exportExcel(true)"
-        >
-          Xuất Excel đã chọn
-        </v-btn>
-        <v-btn size="small" variant="outlined" :disabled="!selected.length || joiningSelected" @click="selected = []">Bỏ chọn</v-btn>
-      </div>
-    </v-card>
-
-    <v-snackbar v-model="snack.show" :color="snack.color" timeout="3500">
+    <v-snackbar v-model="snack.show" :color="snack.color" timeout="3500" location="bottom end">
       {{ snack.message }}
     </v-snackbar>
   </div>
@@ -649,6 +887,9 @@ const {
   deleteGroupJoinJob,
 } = useGroupAudience();
 
+type GroupLinkTab = 'list' | 'import' | 'discover' | 'autoJoin';
+const activeTab = ref<GroupLinkTab>('list');
+const discoverSubTab = ref<'links' | 'groups'>('links');
 const selected = ref<string[]>([]);
 const selectedCrawlGroups = ref<string[]>([]);
 const importText = ref('');
@@ -773,14 +1014,44 @@ const membershipOptions = [
   { title: 'Chưa tham gia', value: 'not_joined' },
   { title: 'Chưa rõ', value: 'unknown' },
 ];
+function acctOnline(item: any): boolean {
+  const a = item?.raw ?? item;
+  return String(a?.liveStatus || a?.status || '').toLowerCase() === 'connected';
+}
+
+const activeStatPreset = computed(() => {
+  if (!filters.linkStatus && !filters.joinStatus && !filters.canViewMembers && !filters.canSendMessage && !filters.membershipStatus) {
+    return 'all';
+  }
+  if (filters.linkStatus === 'valid' && !filters.joinStatus && !filters.membershipStatus && !filters.canSendMessage && !filters.canViewMembers) {
+    return 'valid';
+  }
+  if (filters.linkStatus === 'dead' && !filters.joinStatus && !filters.membershipStatus && !filters.canSendMessage && !filters.canViewMembers) {
+    return 'dead';
+  }
+  if (filters.membershipStatus === 'joined' && !filters.linkStatus && !filters.joinStatus && !filters.canSendMessage && !filters.canViewMembers) {
+    return 'accountJoined';
+  }
+  if (filters.canSendMessage === 'true' && !filters.linkStatus && !filters.joinStatus && !filters.membershipStatus && !filters.canViewMembers) {
+    return 'canSend';
+  }
+  if (filters.canViewMembers === 'true' && !filters.linkStatus && !filters.joinStatus && !filters.membershipStatus && !filters.canSendMessage) {
+    return 'canViewMembers';
+  }
+  if (filters.joinStatus === 'joined' && !filters.linkStatus && !filters.membershipStatus && !filters.canSendMessage && !filters.canViewMembers) {
+    return 'todayJoins';
+  }
+  return '';
+});
+
 const statItems = computed(() => [
-  { label: 'Tổng link', value: linkStats.value.total },
-  { label: 'Nhóm sống', value: linkStats.value.valid },
-  { label: 'Link chết', value: linkStats.value.dead },
-  { label: 'Nick đã tham gia', value: linkStats.value.accountJoined },
-  { label: 'Nhắn được', value: linkStats.value.canSend },
-  { label: 'Xem TV được', value: linkStats.value.canViewMembers },
-  { label: 'Join hôm nay', value: linkStats.value.todayJoins },
+  { label: 'Tổng link', value: linkStats.value.total, preset: 'all', active: activeStatPreset.value === 'all' },
+  { label: 'Nhóm sống', value: linkStats.value.valid, preset: 'valid', active: activeStatPreset.value === 'valid' },
+  { label: 'Link chết', value: linkStats.value.dead, preset: 'dead', active: activeStatPreset.value === 'dead' },
+  { label: 'Nick đã tham gia', value: linkStats.value.accountJoined, preset: 'accountJoined', active: activeStatPreset.value === 'accountJoined' },
+  { label: 'Nhắn được', value: linkStats.value.canSend, preset: 'canSend', active: activeStatPreset.value === 'canSend' },
+  { label: 'Xem TV được', value: linkStats.value.canViewMembers, preset: 'canViewMembers', active: activeStatPreset.value === 'canViewMembers' },
+  { label: 'Đã join', value: linkStats.value.todayJoins, preset: 'todayJoins', active: activeStatPreset.value === 'todayJoins' },
 ]);
 const discoveryStatItems = computed(() => [
   { label: 'Tổng link', value: discoveryStats.value.total },
@@ -805,6 +1076,31 @@ function notify(message: string, color = 'success') {
   snack.message = message;
   snack.color = color;
   snack.show = true;
+}
+
+function clearFilterValues() {
+  filters.q = '';
+  filters.linkStatus = '';
+  filters.joinStatus = '';
+  filters.canViewMembers = '';
+  filters.canSendMessage = '';
+  filters.membershipStatus = '';
+}
+
+async function resetLinkFilters() {
+  clearFilterValues();
+  await reload();
+}
+
+async function applyStatPreset(preset: string) {
+  clearFilterValues();
+  if (preset === 'valid') filters.linkStatus = 'valid';
+  else if (preset === 'dead') filters.linkStatus = 'dead';
+  else if (preset === 'accountJoined') filters.membershipStatus = 'joined';
+  else if (preset === 'canSend') filters.canSendMessage = 'true';
+  else if (preset === 'canViewMembers') filters.canViewMembers = 'true';
+  else if (preset === 'todayJoins') filters.joinStatus = 'joined';
+  await reload();
 }
 
 function selectAllLinks() {
@@ -890,6 +1186,7 @@ async function crawlDiscoveries(conversationIds: string[] = []) {
 }
 
 async function scrollToDiscoveries() {
+  discoverSubTab.value = 'links';
   await nextTick();
   discoveriesEl.value?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
@@ -960,6 +1257,7 @@ async function saveJoinJob() {
       notify(joinJobAutoStart.value ? 'Đã tạo và chạy job auto join' : 'Đã lưu job auto join');
     }
     joinJobDialog.value = false;
+    activeTab.value = 'autoJoin';
     await reload();
   } catch (err: any) {
     notify(err?.response?.data?.error ?? 'Lưu job thất bại', 'error');
@@ -1404,6 +1702,12 @@ function joinJobLogText(state: string) {
   } as Record<string, string>)[state] ?? state;
 }
 
+function joinJobProgress(job: GroupLink) {
+  const total = Math.max(1, Number(job.linkIds?.length ?? 0));
+  const done = Number(job.joined ?? 0) + Number(job.skipped ?? 0) + Number(job.failed ?? 0);
+  return Math.min(100, Math.round((done / total) * 100));
+}
+
 function joinJobDelayLabel(job: GroupLink) {
   const min = Math.max(10, Math.round((job.delayMinMs ?? 30000) / 1000));
   const max = Math.max(min, Math.round((job.delayMaxMs ?? 60000) / 1000));
@@ -1427,20 +1731,77 @@ onMounted(reload);
 .gap-1 { gap: 4px; }
 .gap-2 { gap: 8px; }
 .gap-3 { gap: 12px; }
+.gap-4 { gap: 16px; }
+.gl-page {
+  background: var(--surface-2, #f7f9fc);
+  min-height: 100%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+  padding-bottom: 48px;
+}
+.gl-page .mkt-top { max-width: 100%; padding: 16px 24px; }
+.gl-page .mkt-body { padding: 18px 24px 28px; min-width: 0; max-width: 100%; }
+.gl-breadcrumb { font-size: 11.5px; font-weight: 600; color: #475569; margin-bottom: 2px; }
+.gl-page .mkt-top .mts { color: #475569; }
+.gl-account-select { min-width: 220px; max-width: 270px; }
+.gl-status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.gl-status-dot.online { background: var(--success, #12b76a); }
+.gl-status-dot.offline { background: var(--error, #f04438); }
+.gl-tabs-bar {
+  background: var(--surface, #ffffff);
+  border-bottom: 1px solid var(--line, #e7eaf0);
+  max-width: 100%;
+}
+.gl-tabs-bar :deep(.v-tab:not(.v-tab--selected)) { color: #334155; opacity: 1; }
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 12px;
 }
-.border-t { border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity)); }
-.group-links-page {
-  min-height: calc(100vh - 92px);
-  padding-bottom: 72px;
+.gl-stat-btn {
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
 }
+.gl-stat-btn:hover {
+  border-color: var(--brand-soft, #e4f1f8);
+  background: var(--brand-softer, #f2f8fc);
+}
+.gl-stat-btn.is-active {
+  border-color: var(--brand, #1786be);
+  background: var(--brand-softer, #f2f8fc);
+  box-shadow: 0 0 0 2px rgba(23, 134, 190, 0.14);
+}
+.gl-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 12px;
+}
+.gl-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gl-import-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1fr) 220px;
+  gap: 12px;
+  align-items: center;
+}
+.gl-discover-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+}
+.gl-sticky-bar {
+  background: var(--surface, #ffffff);
+}
+.border-b { border-bottom: 1px solid var(--line, #e7eaf0); }
+.border-t { border-top: 1px solid var(--line, #e7eaf0); }
 .table-card { overflow: visible; }
-.link-check-progress {
-  min-height: 30px;
-}
 .result-head {
   display: flex;
   align-items: center;
@@ -1456,26 +1817,30 @@ onMounted(reload);
   overflow-y: visible;
 }
 .link-table :deep(table) {
-  min-width: 1500px;
+  min-width: 1460px;
 }
 .crawl-group-table :deep(table) {
   min-width: 980px;
 }
 .discovery-table :deep(table) {
-  min-width: 1320px;
+  min-width: 1280px;
 }
 .link-table :deep(td),
 .crawl-group-table :deep(td),
 .discovery-table :deep(td) { vertical-align: middle; }
 .join-job-row {
-  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  border-radius: 8px;
-  padding: 12px;
+  border: 1px solid var(--line, #e7eaf0);
+  background: var(--surface-2, #f7f9fc);
+  border-radius: 12px;
+  padding: 14px 16px;
 }
 .join-job-log {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px dashed rgba(var(--v-border-color), var(--v-border-opacity));
+  border-top: 1px dashed var(--line, #e7eaf0);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 .link-table :deep(th:last-child),
 .link-table :deep(td:last-child) {
@@ -1483,10 +1848,15 @@ onMounted(reload);
   right: 0;
   z-index: 2;
   background: rgb(var(--v-theme-surface));
-  box-shadow: -1px 0 0 rgba(var(--v-border-color), var(--v-border-opacity));
+  box-shadow: -1px 0 0 var(--line, #e7eaf0);
 }
 .link-table :deep(th:last-child) {
   z-index: 3;
 }
 .text-truncate { max-width: 360px; }
+@media (max-width: 760px) {
+  .gl-page .mkt-top { padding: 14px 16px; }
+  .gl-page .mkt-body { padding: 14px 16px 24px; }
+  .gl-import-grid { grid-template-columns: 1fr; }
+}
 </style>

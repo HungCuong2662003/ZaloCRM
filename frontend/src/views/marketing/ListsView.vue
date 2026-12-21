@@ -5,6 +5,7 @@
     <!-- ================== TOPBAR (HS .mkt-top scaffold) ================== -->
     <div class="mkt-top">
       <div>
+        <div class="lv-breadcrumb">Marketing / Tệp khách hàng</div>
         <div class="mtt">Tệp khách hàng</div>
         <div class="mts">
           Paste / Excel / Lead Ads (FB · TikTok · Google · Zalo) đổ về tệp tự động theo <b>#mã</b> trong tên chiến dịch.
@@ -12,11 +13,8 @@
         </div>
       </div>
       <div class="actions">
-        <button class="btn btn-ghost btn-sm" disabled title="Nhập danh sách từ tệp CSV">
-          <v-icon size="16">mdi-upload</v-icon> Import CSV
-        </button>
         <button class="btn btn-primary btn-sm" @click="showCreate = true">
-          <v-icon size="16">mdi-plus-circle-outline</v-icon> Tạo tệp
+          <v-icon size="16">mdi-plus-circle-outline</v-icon> Tạo / Import tệp
         </button>
       </div>
     </div>
@@ -208,10 +206,10 @@
                 </span>
               </td>
               <td class="row-actions" @click.stop>
-                <button class="btn btn-ghost btn-icon btn-sm" title="Tạo campaign từ tệp này">
+                <button v-if="isExtension" class="btn btn-ghost btn-icon btn-sm" title="Tạo campaign từ tệp này" @click="onCreateCampaign(list.id)">
                   <v-icon size="15">mdi-send</v-icon>
                 </button>
-                <button class="btn btn-ghost btn-icon btn-sm" title="Export CSV">
+                <button class="btn btn-ghost btn-icon btn-sm" title="Export CSV" @click="onExportCsv(list)">
                   <v-icon size="15">mdi-download</v-icon>
                 </button>
                 <v-menu :close-on-content-click="true">
@@ -252,7 +250,7 @@
                     </v-list-item>
                   </v-list>
                 </v-menu>
-                <button class="btn btn-icon btn-sm go-arrow" title="Mở tệp">
+                <button class="btn btn-icon btn-sm go-arrow" title="Mở tệp" @click="goToDetail(list.id)">
                   <v-icon size="15">mdi-arrow-right</v-icon>
                 </button>
               </td>
@@ -292,6 +290,7 @@ import CreateListModal from '@/components/lists/CreateListModal.vue';
 import { useToast } from '@/composables/use-toast';
 import { useConfirm } from '@/composables/use-confirm';
 import { listSourceBadges, SOURCE_FILTER_OPTIONS } from '@/lib/source-badge';
+import { isExtension } from '@ee/edition';
 
 const toast = useToast();
 const { confirm } = useConfirm();
@@ -326,6 +325,7 @@ const {
   unarchiveList,
   rescanZalo,
   deleteList,
+  exportListCsv,
 } = useCustomerLists();
 
 const showCreate = ref(false);
@@ -386,6 +386,19 @@ async function onRescan(id: string) {
   }
 }
 
+function onCreateCampaign(id: string) {
+  router.push({ path: '/marketing/triggers/tao-moi', query: { listId: id } });
+}
+
+async function onExportCsv(list: CustomerListSummary) {
+  try {
+    const count = await exportListCsv(list.id, list.name);
+    toast.success(`Đã xuất ${count.toLocaleString('vi-VN')} dòng ra CSV`);
+  } catch {
+    toast.error('Không xuất được CSV tệp khách hàng');
+  }
+}
+
 async function onDelete(id: string) {
   if (!(await confirm({
     title: 'Xoá vĩnh viễn tệp này?',
@@ -431,35 +444,56 @@ function progressPct(l: CustomerListSummary, kind: 'valid' | 'invalid' | 'dup'):
    CSS-only override cho phần custom: status-tabs, key-chip, bar split,
    num-cell màu. Token hoá toàn bộ — KHÔNG hardcode hex lạ.
    ════════════════════════════════════════════════════════════ */
-.lists-view { background: var(--surface-2); min-height: 100%; }
+.lists-view {
+  background: var(--surface-2, #f7f9fc);
+  min-height: 100%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+.lists-view .mkt-top { max-width: 100%; padding: 16px 24px; }
+.lists-view .mkt-top .mts { color: #475569; }
+.lists-view .mkt-body { padding: 18px 24px 28px; min-width: 0; max-width: 100%; }
+.lv-breadcrumb { font-size: 11.5px; font-weight: 600; color: #475569; margin-bottom: 2px; }
 
-/* stats band — 5 cột thay vì 4 mặc định */
-.mkt-stats.stats-5 { grid-template-columns: repeat(5, 1fr); }
-.mstat.clickable { text-align: left; cursor: pointer; transition: border-color .12s, background .12s; }
-.mstat.clickable:hover { border-color: var(--brand-soft); }
-.mstat.clickable.on { border-color: var(--brand); background: var(--brand-softer); }
-.mstat .ml { display: inline-flex; align-items: center; gap: 4px; }
+/* stats band — tự co giãn responsive thay vì cứng 5 cột dễ tràn */
+.mkt-stats.stats-5 {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.mstat.clickable { text-align: left; cursor: pointer; transition: border-color .12s, background .12s, box-shadow .12s; }
+.mstat.clickable:hover { border-color: var(--brand-soft); background: var(--brand-softer); }
+.mstat.clickable.on {
+  border-color: var(--brand);
+  background: var(--brand-softer);
+  box-shadow: 0 0 0 2px rgba(23, 134, 190, 0.14);
+}
+.mstat .ml { display: inline-flex; align-items: center; gap: 4px; color: #475569; }
 
 /* ───── Status tabs ───── */
 .status-tabs {
-  display: flex; align-items: center; gap: 4px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
-  padding: 6px; margin-bottom: 14px;
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg, 14px);
+  padding: 8px 10px; margin-bottom: 14px;
+  box-shadow: var(--sh-xs, 0 1px 2px rgba(20, 26, 36, .05));
 }
 .status-tab {
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 7px 12px; border-radius: var(--r-xs);
+  padding: 7px 13px; border-radius: var(--r-sm, 8px);
   background: transparent; border: none; cursor: pointer;
-  font-size: 12.5px; font-weight: 500; color: var(--ink-2);
+  font-size: 12.5px; font-weight: 600; color: #334155;
+  transition: background .12s, color .12s;
 }
 .status-tab:hover { background: var(--surface-3); color: var(--ink); }
-.status-tab.active { background: var(--ink); color: #fff; }
+.status-tab.active { background: var(--brand, #1786be); color: #fff; }
 .status-tab .count {
-  background: var(--surface-3); color: var(--ink-2);
+  background: var(--surface-3); color: #334155;
   padding: 0 6px; border-radius: var(--r-pill);
   font-size: 10.5px; font-weight: 700;
 }
-.status-tab.active .count { background: rgba(255,255,255,.18); color: #fff; }
+.status-tab.active .count { background: rgba(255,255,255,.22); color: #fff; }
 .spacer { flex: 1; }
 .search { min-width: 220px; }
 
@@ -474,7 +508,18 @@ function progressPct(l: CustomerListSummary, kind: 'valid' | 'invalid' | 'dup'):
 .lists-pager .btn[disabled] { opacity: .45; cursor: not-allowed; }
 
 /* ───── Table ───── */
-.table-card { overflow: auto; padding: 0; }
+.table-card {
+  overflow: auto;
+  padding: 0;
+  border-radius: var(--r-lg, 14px);
+  border: 1px solid var(--line, #e7eaf0);
+  box-shadow: var(--sh-xs, 0 1px 2px rgba(20, 26, 36, .05));
+}
+.lists-table thead th {
+  background: #f8fafc;
+  color: #1e293b;
+  font-weight: 700;
+}
 .lists-table th.right, .lists-table td.right { text-align: right; }
 
 .list-name-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }

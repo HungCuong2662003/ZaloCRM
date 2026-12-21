@@ -43,7 +43,7 @@
           </div>
         </div>
         <div class="hero-actions">
-          <button class="btn btn-primary btn-sm" @click="onCreateMucTieu">
+          <button v-if="isExtension" class="btn btn-primary btn-sm" @click="onCreateMucTieu">
             <v-icon size="16">mdi-target</v-icon>
             Tạo Mục tiêu từ tệp này
           </button>
@@ -60,7 +60,7 @@
             <v-icon size="16">mdi-refresh</v-icon>
             Quét lại Zalo
           </button>
-          <button class="btn btn-ghost btn-sm">
+          <button class="btn btn-ghost btn-sm" @click="onExportCsv">
             <v-icon size="16">mdi-download</v-icon>
             Export CSV
           </button>
@@ -602,6 +602,7 @@ import LeadNotifyTimeline from '@ee/automation/components/LeadNotifyTimeline.vue
 import { api } from '@/api';
 import { useToast } from '@/composables/use-toast';
 import { useConfirm } from '@/composables/use-confirm';
+import { isExtension } from '@ee/edition';
 
 const route = useRoute();
 const router = useRouter();
@@ -714,6 +715,7 @@ const {
   rescanZalo,
   deleteList,
   renameList,
+  exportListCsv,
   updateEntry,
   addEntries,
   deleteEntry,
@@ -877,6 +879,16 @@ function onCreateMucTieu() {
     path: '/marketing/triggers/tao-moi',
     query: { listId: listId.value },
   });
+}
+
+async function onExportCsv() {
+  if (!listId.value) return;
+  try {
+    const count = await exportListCsv(listId.value, currentList.value?.name);
+    toast.success(`Đã xuất ${count.toLocaleString('vi-VN')} dòng ra CSV`);
+  } catch {
+    toast.error('Không xuất được CSV tệp khách hàng');
+  }
 }
 
 // ───────── Inline edit: title ─────────
@@ -1284,25 +1296,27 @@ function nickAvatarStyle(name: string): Record<string, string> {
 
 <style scoped>
 .list-detail-view {
-  /* 2026-06-06 — HS Holding Atlas theme */
-  padding: 22px 24px;
+  /* 2026-06-06 — HS Holding Atlas theme, đồng bộ padding Marketing */
+  padding: 18px 24px 28px;
   max-width: 100%;
+  background: var(--surface-2, #f7f9fc);
+  min-height: 100%;
 }
 
 .breadcrumb {
   display: flex; align-items: center; gap: 6px;
-  margin-bottom: 14px; font-size: 12px; color: var(--ink-3);
+  margin-bottom: 12px; font-size: 12px; font-weight: 600; color: #475569;
 }
 .breadcrumb a {
-  color: var(--brand); text-decoration: none; cursor: pointer;
+  color: var(--brand, #1786be); text-decoration: none; cursor: pointer;
   display: inline-flex; align-items: center; gap: 4px;
 }
 .breadcrumb a:hover { text-decoration: underline; }
-.breadcrumb .sep { color: var(--ink-4); }
+.breadcrumb .sep { color: #64748b; }
 
 .detail-hero {
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--r-lg); box-shadow: var(--sh-sm);
+  border-radius: var(--r-lg, 14px); box-shadow: var(--sh-xs, 0 1px 2px rgba(20, 26, 36, .05));
   padding: 18px 20px; margin-bottom: 16px;
 }
 .hero-head {
@@ -1357,25 +1371,26 @@ function nickAvatarStyle(name: string): Record<string, string> {
 
 .subtabs {
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--r-md); padding: 6px; margin-bottom: 14px;
-  display: flex; gap: 2px; flex-wrap: wrap;
+  border-radius: var(--r-lg, 14px); padding: 8px 10px; margin-bottom: 14px;
+  display: flex; gap: 4px; flex-wrap: wrap;
 }
 .subtab {
-  padding: 7px 12px; border-radius: var(--r-xs);
-  font-size: 12px; color: var(--ink-2); cursor: pointer;
-  font-weight: 500;
+  padding: 7px 12px; border-radius: var(--r-sm, 8px);
+  font-size: 12px; color: #334155; cursor: pointer;
+  font-weight: 600;
   display: inline-flex; align-items: center; gap: 6px;
   border: none; background: transparent; font-family: inherit;
+  transition: background .12s, color .12s;
 }
 .subtab:hover { background: var(--surface-3); color: var(--ink); }
-.subtab.active { background: var(--ink); color: #fff; }
+.subtab.active { background: var(--brand, #1786be); color: #fff; }
 .subtab .count {
-  background: var(--surface-3); color: var(--ink-2);
+  background: var(--surface-3); color: #334155;
   padding: 0 6px; border-radius: var(--r-pill);
   font-size: 10.5px; font-weight: 700;
   font-family: var(--mono); font-variant-numeric: tabular-nums;
 }
-.subtab.active .count { background: rgba(255,255,255,.18); color: #fff; }
+.subtab.active .count { background: rgba(255,255,255,.22); color: #fff; }
 .subtab .st-green { color: var(--chip-green); }
 .subtab .st-orange { color: var(--chip-orange); }
 .subtab .st-blue { color: var(--chip-blue); }
@@ -1406,9 +1421,10 @@ function nickAvatarStyle(name: string): Record<string, string> {
 
 .entries-wrap {
   background: var(--surface); border: 1px solid var(--line);
-  border-radius: var(--r-md); overflow: auto;
+  border-radius: var(--r-lg, 14px); overflow: auto;
   /* 2026-06-24: nới cao để xem nhiều khách hơn; header sticky pin top khi cuộn */
   max-height: calc(100vh - 250px);
+  box-shadow: var(--sh-xs, 0 1px 2px rgba(20, 26, 36, .05));
 }
 .entries-table { font-size: 12px; min-width: 1500px; }
 
@@ -1446,7 +1462,9 @@ function nickAvatarStyle(name: string): Record<string, string> {
 .entries-table thead th {
   /* 2026-06-24: pin header lên đỉnh khi cuộn — nền đặc để không lộ hàng dưới */
   position: sticky; top: 0; z-index: 5;
-  background: var(--surface-2);
+  background: #f8fafc;
+  color: #1e293b;
+  font-weight: 700;
   padding: 10px 9px;
 }
 .entries-table thead th.right { text-align: right; }

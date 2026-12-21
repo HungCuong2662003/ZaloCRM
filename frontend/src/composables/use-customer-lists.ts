@@ -395,6 +395,50 @@ export function useCustomerLists() {
     return selectedEntryIds.value.has(entryId);
   }
 
+  async function exportListCsv(listId: string, listName?: string): Promise<number> {
+    const csvCell = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const allEntries: CustomerListEntry[] = [];
+    let page = 1;
+    const limit = 200;
+    for (;;) {
+      const res = await api.get(`/customer-lists/${listId}/entries`, {
+        params: { tab: 'all', page, limit },
+      });
+      const chunk: CustomerListEntry[] = res.data?.entries ?? [];
+      allEntries.push(...chunk);
+      const total = Number(res.data?.total ?? allEntries.length);
+      if (!chunk.length || allEntries.length >= total) break;
+      page += 1;
+    }
+    const header = ['STT', 'SĐT gốc', 'SĐT chuẩn', 'Tên', 'Tên Zalo', 'Có Zalo', 'Trạng thái', 'Ghi chú'];
+    const lines = [
+      header.map(csvCell).join(','),
+      ...allEntries.map((e, idx) => [
+        e.rowIndex ?? idx + 1,
+        e.phoneRaw,
+        e.phoneLocal || e.phoneE164 || '',
+        e.nameRaw || '',
+        e.zaloName || '',
+        e.hasZalo === true ? 'Có' : e.hasZalo === false ? 'Không' : 'Chưa quét',
+        e.status || '',
+        e.personalNote || '',
+      ].map(csvCell).join(',')),
+    ];
+    const safeName = (listName || listId.slice(0, 8))
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .trim() || 'customer-list';
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    return allEntries.length;
+  }
+
   return {
     // lists
     lists,
@@ -420,6 +464,7 @@ export function useCustomerLists() {
     updateEntry,
     addEntries,
     deleteEntry,
+    exportListCsv,
     // entries
     entries,
     entriesTotal,
