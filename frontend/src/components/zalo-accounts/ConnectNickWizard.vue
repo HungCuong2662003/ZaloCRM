@@ -34,7 +34,7 @@
               v-model="phone" type="tel" inputmode="tel" placeholder="VD: 0901234567"
               :disabled="checking" @keyup.enter="onCheck"
             />
-            <div class="cnw-hint">Nhập đúng SĐT thật của nick Zalo bạn sắp đăng nhập.</div>
+            <div class="cnw-hint">Nhập SĐT để kiểm tra trùng trước, hoặc bấm "Bỏ qua, quét QR ngay" để đăng nhập luôn.</div>
             <div v-if="phoneError" class="cnw-err">{{ phoneError }}</div>
           </div>
         </template>
@@ -147,8 +147,17 @@
       </div>
 
       <div class="cnw-foot">
-        <button v-if="step === 'phone'" class="btn" @click="onClose">Huỷ</button>
-        <button v-if="step === 'phone'" class="btn btn-primary" :disabled="checking" @click="onCheck">
+        <button
+          v-if="step === 'phone'"
+          type="button"
+          class="btn cnw-skip-btn"
+          :disabled="checking"
+          @click="$emit('skip-to-qr')"
+        >
+          Bỏ qua, quét QR ngay →
+        </button>
+        <button v-if="step === 'phone'" type="button" class="btn" @click="onClose">Huỷ</button>
+        <button v-if="step === 'phone'" type="button" class="btn btn-primary" :disabled="checking" @click="onCheck">
           {{ checking ? 'Đang kiểm tra…' : 'Kiểm tra' }}
         </button>
 
@@ -217,6 +226,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:step': [v: 'phone' | 'confirm' | 'qr' | 'done'];
   'checked': [payload: { phone: string; info: any }];   // sang B2
+  'skip-to-qr': [];                                       // B1 → thẳng B3 quét QR
   'confirm-connect': [];                                  // B2 → B3 (parent tạo nick + login QR)
   'reconnect-existing': [accountId: string];             // trùng nick mình (passive) → reconnect record cũ (fix ①)
   'rescan-existing': [accountId: string];                // T2 2026-06-20: nick manual/đã-xóa → QUÉT QR MỚI trên record cũ
@@ -350,8 +360,12 @@ defineExpose({ phone });
 .cnw-done-nick { font-size: 14px; color: #374151; }
 .cnw-remind { display: flex; gap: 8px; background: #fef4e6; border: 1px solid #f5d9a8; border-radius: 10px; padding: 11px 13px; font-size: 12.5px; color: #7a4a08; line-height: 1.5; text-align: left; margin-top: 6px; }
 
-.cnw-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 20px 18px; border-top: 1px solid #f3f4f6; }
-.btn { padding: 9px 16px; border: 1px solid #e7eaf0; background: #fff; border-radius: 9px; font-size: 13.5px; font-weight: 600; cursor: pointer; color: #374151; }
+.cnw-foot { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; align-items: center; padding: 12px 20px 18px; border-top: 1px solid #f3f4f6; }
+.btn { padding: 9px 14px; border: 1px solid #d4dce8; background: #fff; border-radius: 9px; font-size: 13px; font-weight: 600; cursor: pointer; color: #334155; }
+.btn:hover:not(:disabled) { background: #f8fafc; }
+.cnw-skip-btn { margin-right: auto; border-color: #bfe2f4; background: #f2f8fc; color: #0f6ea3; }
+.cnw-skip-btn:hover:not(:disabled) { background: #e4f1f8; border-color: #7dd3fc; }
 .btn-primary { background: #1786be; color: #fff; border-color: #1786be; }
-.btn-primary:disabled { opacity: .6; cursor: default; }
+.btn-primary:hover:not(:disabled) { background: #0f6fa0; }
+.btn-primary:disabled, .cnw-skip-btn:disabled { opacity: .6; cursor: default; }
 </style>

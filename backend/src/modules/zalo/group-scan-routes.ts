@@ -52,6 +52,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const csvCell = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 type GroupSendImage = {
+  assetId?: string;
   name?: string;
   mimeType: string;
   data?: string;
@@ -155,10 +156,12 @@ function normalizeGroupSendImages(input: unknown): GroupSendImage[] {
     .map((item: any) => {
       const mimeType = String(item?.mimeType ?? '');
       const data = typeof item?.data === 'string' ? item.data : '';
-      const storedPath = typeof item?.path === 'string' ? item.path.replace(/\\/g, '/') : '';
+      const storedPath = typeof item?.path === 'string' ? item.path.replace(/\\/g, '/').replace(/^\/+/, '') : '';
+      const assetId = typeof item?.assetId === 'string' ? item.assetId.trim() : '';
       return {
+        ...(assetId ? { assetId } : {}),
         name: String(item?.name ?? 'image'),
-        mimeType,
+        mimeType: mimeType || (storedPath ? 'image/webp' : ''),
         data: data || undefined,
         path: storedPath || undefined,
         url: typeof item?.url === 'string' ? item.url : undefined,
@@ -173,8 +176,9 @@ function publicGroupSendImageUrl(fileKey: string) {
 }
 
 function safeStoredGroupSendPath(fileKey: string): string | null {
-  const normalized = fileKey.replace(/\\/g, '/');
-  if (!normalized.startsWith(`${GROUP_SEND_UPLOAD_PREFIX}/`) || normalized.includes('..') || path.isAbsolute(normalized)) {
+  const normalized = fileKey.replace(/\\/g, '/').replace(/^\/+/, '');
+  const allowedPrefix = normalized.startsWith(`${GROUP_SEND_UPLOAD_PREFIX}/`) || normalized.startsWith('media/');
+  if (!allowedPrefix || normalized.includes('..') || normalized.includes('\0') || path.isAbsolute(normalized)) {
     return null;
   }
   const root = path.resolve(config.uploadDir);
@@ -186,6 +190,7 @@ function safeStoredGroupSendPath(fileKey: string): string | null {
 
 function serializeGroupSendImages(input: unknown, includeData = false) {
   return normalizeGroupSendImages(input).map((image) => ({
+    ...(image.assetId ? { assetId: image.assetId } : {}),
     name: image.name,
     mimeType: image.mimeType,
     path: image.path,
@@ -205,9 +210,10 @@ function validateGroupSendImages(input: unknown): GroupSendImage[] {
     if (image.path && !safeStoredGroupSendPath(image.path)) {
       throw new Error('invalid stored image path');
     }
+    const maxBytes = image.path?.startsWith('media/') ? 15 * 1024 * 1024 : MAX_JOB_IMAGE_BYTES;
     const bytes = image.data ? Buffer.from(image.data, 'base64').length : Number(image.size ?? 0);
-    if (bytes > MAX_JOB_IMAGE_BYTES) {
-      throw new Error(`image too large (max ${MAX_JOB_IMAGE_BYTES / 1024 / 1024}MB)`);
+    if (bytes > maxBytes) {
+      throw new Error(`image too large (max ${maxBytes / 1024 / 1024}MB)`);
     }
   }
   return images;
@@ -680,7 +686,7 @@ export async function groupScanRoutes(app: FastifyInstance) {
         : [];
 
       const pageNum = Math.max(1, parseInt(page ?? '1', 10) || 1);
-      const limitNum = Math.min(200, Math.max(1, parseInt(limit ?? '50', 10) || 50));
+      const limitNum = Math.min(2000, Math.max(1, parseInt(limit ?? '500', 10) || 500));
 
       const where: {
         zaloAccountId: string;

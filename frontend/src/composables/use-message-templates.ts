@@ -3,9 +3,12 @@
 import { ref } from 'vue';
 import { api } from '@/api';
 
+import type { SavedImageAttachment } from '@/api/media';
+
 export interface RichPayload {
   text: string;
   styles?: Array<{ st: string; start: number; len: number }>;
+  attachments?: SavedImageAttachment[];
 }
 
 export interface MessageTemplate {

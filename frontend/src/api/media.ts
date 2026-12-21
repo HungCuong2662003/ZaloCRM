@@ -32,6 +32,17 @@ export interface MediaAssetItem {
   sourceNickName?: string | null;  // tên nick Zalo nguồn (null = upload tay / nick đã xóa)
   width?: number | null;           // kích thước px (ảnh mới); null = ảnh cũ chưa đo → hiện '—'
   height?: number | null;
+  mimeType?: string | null;
+  storageKey?: string | null;
+}
+
+export interface SavedImageAttachment {
+  assetId?: string;
+  name: string;
+  mimeType: string;
+  path?: string;
+  url?: string;
+  size?: number;
 }
 
 export interface ListMediaParams {
@@ -77,7 +88,18 @@ export async function listMediaUploaders(
 export async function uploadMedia(
   files: File[],
   opts: { visibility?: 'private' | 'public'; folderId?: string; tagIds?: string[] } = {},
-): Promise<{ assets: Array<{ id: string; name: string; deduped: boolean }> }> {
+): Promise<{
+  assets: Array<{
+    id: string;
+    name: string;
+    deduped: boolean;
+    mimeType?: string;
+    url?: string;
+    thumbnailUrl?: string | null;
+    sizeBytes?: number;
+    storageKey?: string;
+  }>;
+}> {
   const form = new FormData();
   for (const f of files) form.append('files', f);
   if (opts.visibility) form.append('visibility', opts.visibility);

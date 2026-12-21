@@ -20,8 +20,20 @@
 import { prisma } from '../../shared/database/prisma-client.js';
 import { logger } from '../../shared/utils/logger.js';
 import { zaloOps } from '../../shared/zalo-operations.js';
+import { upsertCrawledMembersBatch, type CrawlMemberInput } from '../interactions/member-dedupe-service.js';
 
 const CHUNK_SIZE = 50;
+const GROUP_PACING_MS = 1800;
+const RATE_LIMIT_WAIT_MS = 31_000;
+const MAX_RATE_LIMIT_RETRIES = 3;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isRateLimitError(err: unknown): boolean {
+  const e = err as { code?: string; statusCode?: number; message?: unknown } | null;
+  if (e?.code === 'RATE_LIMITED' || e?.statusCode === 429) return true;
+  return /Quá nhanh|RATE_LIMITED|vượt quá/i.test(String(e?.message ?? err ?? ''));
+}
 
 interface MemberProfile {
   uid: string;
@@ -66,33 +78,52 @@ export async function processGroupScan(scanId: string): Promise<void> {
   let anyFailed = false;
   let anyTruncated = false;
 
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+
   for (let i = startIdx; i < groupIds.length; i++) {
     const groupId = groupIds[i];
-    try {
-      const added = await scanOneGroup(orgId, zaloAccountId, groupId);
-      if (added.truncated) anyTruncated = true;
-      // Cập nhật tiến độ + resumeCursor SAU khi group xong (atomic increment).
-      // Member của group truncated VẪN được đếm (đã upsert) — chỉ scan = partial.
-      await prisma.groupScan.update({
-        where: { id: scanId },
-        data: {
-          resumeCursor: groupId,
-          scannedGroups: { increment: 1 },
-          memberCount: { increment: added.members },
-          friendCount: { increment: added.friends },
-        },
-      });
-    } catch (err) {
-      anyFailed = true;
-      logger.error(
-        `[group-scan-worker] scan=${scanId} group=${groupId} failed: ${(err as Error).message}`,
-      );
-      // Vẫn ghi cursor để resume không lặp lại group lỗi này; group khác tiếp tục.
-      await prisma.groupScan.update({
-        where: { id: scanId },
-        data: { resumeCursor: groupId, error: (err as Error).message.slice(0, 500) },
-      });
-      // NOTE: KHÔNG re-throw — 1 group lỗi không hủy cả scan (AC #7 → state=partial).
+    if (!isTestEnv && i > startIdx) {
+      await sleep(GROUP_PACING_MS);
+    }
+
+    let rateLimitAttempts = 0;
+    for (;;) {
+      try {
+        const added = await scanOneGroup(orgId, zaloAccountId, groupId, scanId);
+        if (added.truncated) anyTruncated = true;
+        // Cập nhật tiến độ + resumeCursor SAU khi group xong (atomic increment).
+        // Member của group truncated VẪN được đếm (đã upsert) — chỉ scan = partial.
+        await prisma.groupScan.update({
+          where: { id: scanId },
+          data: {
+            resumeCursor: groupId,
+            scannedGroups: { increment: 1 },
+            memberCount: { increment: added.members },
+            friendCount: { increment: added.friends },
+          },
+        });
+        break;
+      } catch (err) {
+        if (!isTestEnv && isRateLimitError(err) && rateLimitAttempts < MAX_RATE_LIMIT_RETRIES) {
+          rateLimitAttempts += 1;
+          logger.warn(
+            `[group-scan-worker] scan=${scanId} group=${groupId} hit rate limit — waiting ${RATE_LIMIT_WAIT_MS}ms (retry ${rateLimitAttempts}/${MAX_RATE_LIMIT_RETRIES})`,
+          );
+          await sleep(RATE_LIMIT_WAIT_MS);
+          continue;
+        }
+        anyFailed = true;
+        logger.error(
+          `[group-scan-worker] scan=${scanId} group=${groupId} failed: ${(err as Error).message}`,
+        );
+        // Vẫn ghi cursor để resume không lặp lại group lỗi này; group khác tiếp tục.
+        await prisma.groupScan.update({
+          where: { id: scanId },
+          data: { resumeCursor: groupId, error: (err as Error).message.slice(0, 500) },
+        });
+        break;
+        // NOTE: KHÔNG re-throw — 1 group lỗi không hủy cả scan (AC #7 → state=partial).
+      }
     }
   }
 
@@ -113,11 +144,16 @@ async function scanOneGroup(
   orgId: string,
   zaloAccountId: string,
   groupId: string,
+  groupScanId?: string,
 ): Promise<{ members: number; friends: number; truncated: boolean }> {
   // ── 1. getGroupInfo → memberIds, totalMember, hasMoreMember, profiles inline ──
   const info = await zaloOps.getGroupInfo(zaloAccountId, groupId);
   const gridInfo = (info as { gridInfoMap?: Record<string, unknown> })?.gridInfoMap?.[groupId] as
     | {
+        name?: string;
+        groupName?: string;
+        type?: number | string;
+        isCommunity?: boolean;
         memberIds?: string[];
         memVerList?: string[]; // ["<uid>_<version>", ...] — nguồn roster THẬT của zca-js
         adminIds?: string[];
@@ -184,6 +220,7 @@ async function scanOneGroup(
   const now = new Date();
   let upserted = 0;
   let friendsFound = 0;
+  const dedupeBatch: CrawlMemberInput[] = [];
 
   for (const batch of chunk(memberIds, CHUNK_SIZE)) {
     // Enrich: member chưa có profile inline → getGroupMembersInfo (rate-limited).
@@ -245,7 +282,38 @@ async function scanOneGroup(
         create: { orgId, zaloAccountId, groupId, memberUid: uid, ...data },
         update: data, // re-scan = update lastSeenAt/isFriend, KHÔNG tạo row trùng (AC #4)
       });
+      dedupeBatch.push({
+        zaloUid: uid,
+        displayName: prof?.displayName ?? null,
+        zaloName: prof?.zaloName ?? null,
+        avatarUrl: prof?.avatarUrl ?? null,
+        isAdmin: adminIds.has(uid),
+        isFriend,
+        crawledAt: now,
+      });
       upserted++;
+    }
+  }
+
+  // Đồng bộ vào hồ sơ thành viên duy nhất + bảng trung gian + thống kê crawl (fail-safe)
+  if (dedupeBatch.length > 0 && typeof (prisma as any).$queryRaw === 'function') {
+    try {
+      await upsertCrawledMembersBatch({
+        orgId,
+        zaloAccountId,
+        groupScanId: groupScanId ?? null,
+        group: {
+          groupId,
+          name: gridInfo.name ?? gridInfo.groupName ?? null,
+          totalMembers: totalMember,
+          isCommunity: Boolean(gridInfo.isCommunity || gridInfo.type === 'community'),
+        },
+        members: dedupeBatch,
+      });
+    } catch (dedupeErr) {
+      logger.warn(
+        `[group-scan-worker] dedupe sync group=${groupId} skipped: ${(dedupeErr as Error).message}`,
+      );
     }
   }
 

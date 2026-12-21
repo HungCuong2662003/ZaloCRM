@@ -366,6 +366,8 @@ export async function mediaRoutes(app: FastifyInstance) {
           tagIds: a.tagIds,
           usageCount: a.usageCount,
           url: blob?.publicUrl ?? null,
+          mimeType: blob?.mimeType ?? null,
+          storageKey: blob?.minioKey ?? null,
           // VIDEO/FILE KHÔNG fallback thumbnail = URL gốc (mp4/pdf) → tránh <img> vỡ.
           // Chỉ ẢNH mới dùng blob.publicUrl làm thumbnail. Video dùng thumbnailUrl thật (ffmpeg).
           thumbnailUrl: a.thumbnailUrl ?? (a.kind === 'image' ? blob?.publicUrl ?? null : null),
@@ -497,7 +499,16 @@ export async function mediaRoutes(app: FastifyInstance) {
             tagIds,
             folderId,
           });
-          created.push({ id: res.asset.id, name: res.asset.name, deduped: res.deduped });
+          created.push({
+            id: res.asset.id,
+            name: res.asset.name,
+            deduped: res.deduped,
+            mimeType: res.blob.mimeType,
+            url: res.blob.publicUrl,
+            thumbnailUrl: res.asset.thumbnailUrl ?? (res.asset.kind === 'image' ? res.blob.publicUrl : null),
+            sizeBytes: res.blob.sizeBytes,
+            storageKey: res.blob.minioKey,
+          });
         }
         if (created.length === 0) return reply.status(400).send({ error: 'Không có tệp nào' });
         return { assets: created };

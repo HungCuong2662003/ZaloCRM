@@ -547,6 +547,23 @@ async function getAllGroups(accountId: string) {
     (api) => api.getAllGroups());
 }
 
+async function getMute(accountId: string) {
+  return exec({ accountId, category: 'group_read', operation: 'getMute' },
+    (api) => api.getMute());
+}
+
+async function setMute(
+  accountId: string,
+  threadId: string,
+  threadType: 0 | 1,
+  action: 1 | 3,
+  duration: number = -1,
+) {
+  const params = action === 1 ? { action: 1, duration } : { action: 3 };
+  return exec({ accountId, category: 'group_admin', operation: 'setMute' },
+    (api) => api.setMute(params, threadId, threadType));
+}
+
 // LƯU Ý: zca-js getGroupMembersInfo nhận DANH SÁCH UID MEMBER (string|string[]),
 // KHÔNG phải groupId. Lấy uid từ getGroupInfo().memVerList trước khi gọi.
 async function getGroupMembersInfo(accountId: string, memberIds: string | string[]) {
@@ -797,10 +814,12 @@ export const zaloOps = {
   unblockGroupMember,
   leaveGroup,
   disperseGroup,
+  setMute,
 
   // Group read
   getGroupInfo,
   getAllGroups,
+  getMute,
   getGroupMembersInfo,
   getGroupBlockedMembers,
   getPendingGroupMembers,

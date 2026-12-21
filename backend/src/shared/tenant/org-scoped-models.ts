@@ -29,4 +29,6 @@ export const ORG_SCOPED_MODELS: ReadonlySet<string> = new Set([
   'LeadPoolConfig', 'LeadPoolBonusQuota', 'FacebookPageAccount',
   'FacebookLeadgenForm', 'WebhookLog', 'MetaCampaignCache', 'NotifyDedupState',
   'ZaloOaAppConfig', 'ZaloOaConnection', 'ZaloFormMapping', 'ZaloLeadEvent',
+  'ZaloBotConfig', 'ZaloBotKeywordRule', 'ZaloBotKnowledgeBase', 'ZaloBotKnowledgeItem',
+  'ZaloBotConversationState', 'ZaloBotActivityLog',
 ]);

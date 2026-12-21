@@ -3,12 +3,21 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from '../../shared/database/prisma-client.js';
 import { authMiddleware } from '../auth/auth-middleware.js';
+import {
+  normalizeSavedImages,
+  serializeSavedImages,
+  type SavedImageAttachment,
+} from '../../shared/storage/saved-image-attachments.js';
 
 type TemplateBody = {
   name?: string;
   shortcut?: string | null;
   content?: string;
-  contentRich?: { text?: string; styles?: Array<{ st: string; start: number; len: number }> } | null;
+  contentRich?: {
+    text?: string;
+    styles?: Array<{ st: string; start: number; len: number }>;
+    attachments?: SavedImageAttachment[];
+  } | null;
   category?: string | null;
   visibility?: 'public' | 'private';
   folderId?: string | null;
@@ -90,14 +99,21 @@ async function findEditable(id: string, user: { id: string; orgId: string; role:
 }
 
 function normalizePayload(body: TemplateBody) {
-  const content = String(body.contentRich?.text ?? body.content ?? '').trim();
-  if (!content) return null;
+  const rawText = String(body.contentRich?.text ?? body.content ?? '').trim();
+  const attachments = serializeSavedImages(normalizeSavedImages(body.contentRich?.attachments).slice(0, 5));
+  if (!rawText && !attachments.length) return null;
+  const content = rawText || String(body.name || '[Tin nhắn kèm ảnh]').trim().slice(0, 120);
   const name = String(body.name || defaultName(content)).trim().slice(0, 120);
+  const styles = Array.isArray(body.contentRich?.styles) ? body.contentRich!.styles : [];
   return {
     name,
     shortcut: normalizeShortcut(body.shortcut),
     content,
-    contentRich: body.contentRich?.text ? body.contentRich : { text: content, styles: [] },
+    contentRich: {
+      text: rawText,
+      styles,
+      ...(attachments.length ? { attachments } : {}),
+    },
     category: body.category?.trim() || 'quick',
     visibility: body.visibility === 'public' ? 'public' : 'private',
     folderId: body.folderId || null,

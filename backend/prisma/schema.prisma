@@ -188,6 +188,28 @@ model Organization {
   mediaAlbums             MediaAlbum[]
   mediaUsageEvents        MediaUsageEvent[]
 
+  // Quản lý tương tác Zalo & chống trùng DB (2026-12-18)
+  zaloSourceGroups           ZaloSourceGroup[]
+  zaloMemberProfiles         ZaloMemberProfile[]
+  zaloMemberGroupMemberships ZaloMemberGroupMembership[]
+  zaloExclusionEntries       ZaloExclusionEntry[]
+  zaloInteractionCampaigns   ZaloInteractionCampaign[]
+  zaloInteractionLogs        ZaloInteractionLog[]
+  zaloCrawlStats             ZaloCrawlStat[]
+  // Quản lý nhóm Zalo (2026-12-18)
+  zaloAccountGroups          ZaloAccountGroup[]
+  zaloGroupBatchJobs         ZaloGroupBatchJob[]
+  zaloGroupActionLogs        ZaloGroupActionLog[]
+  zaloGroupBroadcasts        ZaloGroupBroadcastCampaign[]
+  zaloGroupBroadcastLogs     ZaloGroupBroadcastLog[]
+  // Zalo Auto Reply Bot (2026-12-18)
+  zaloBotConfigs             ZaloBotConfig[]
+  zaloBotKeywordRules        ZaloBotKeywordRule[]
+  zaloBotKnowledgeBases      ZaloBotKnowledgeBase[]
+  zaloBotKnowledgeItems      ZaloBotKnowledgeItem[]
+  zaloBotConversationStates  ZaloBotConversationState[]
+  zaloBotActivityLogs        ZaloBotActivityLog[]
+
   @@map("organizations")
 }
 
@@ -440,6 +462,13 @@ model ZaloAccount {
   // 2026-06-21 (E1 quét group) — roster member quét ra + lịch sử lần quét per-nick.
   groupMembers                     GroupMember[]
   groupScans                       GroupScan[]
+  interactionLogs                  ZaloInteractionLog[]
+  accountGroups                    ZaloAccountGroup[]
+  groupActionLogs                  ZaloGroupActionLog[]
+  groupBroadcastLogs               ZaloGroupBroadcastLog[]
+  botConfig                        ZaloBotConfig?
+  botConversationStates            ZaloBotConversationState[]
+  botActivityLogs                  ZaloBotActivityLog[]
 
   @@map("zalo_accounts")
 }
@@ -805,6 +834,9 @@ model Conversation {
   pins          PinnedConversation[]
   // 2026-06-18 — Cầu Telegram: 1 hội thoại = 1 forum topic (định tuyến reply).
   telegramTopic TelegramTopicMap?
+  // Zalo Auto Reply Bot — trạng thái bot & nhật ký cho hội thoại
+  botState      ZaloBotConversationState?
+  botLogs       ZaloBotActivityLog[]
 
   @@unique([zaloAccountId, externalThreadId])
   @@index([orgId, zaloAccountId, isReplied, lastMessageAt])
@@ -4261,4 +4293,577 @@ model MediaUsageEvent {
   @@index([mediaAssetId])
   @@index([orgId, createdAt])
   @@map("media_usage_events")
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Module Quản lý tương tác Zalo & Tối ưu chống trùng Database (2026-12-18)
+// ════════════════════════════════════════════════════════════════════════════
+
+model ZaloSourceGroup {
+  id            String    @id @default(uuid())
+  orgId         String    @map("org_id")
+  groupId       String    @map("group_id")
+  name          String?
+  avatarUrl     String?   @map("avatar_url")
+  description   String?   @db.Text
+  groupType     Int?      @map("group_type")
+  lockSendMsg   Int?      @map("lock_send_msg")
+  settingRaw    Json?     @map("setting_raw")
+  creatorUid    String?   @map("creator_uid")
+  totalMembers  Int       @default(0) @map("total_members")
+  isCommunity   Boolean   @default(false) @map("is_community")
+  lastCrawledAt DateTime? @map("last_crawled_at")
+  lastSyncedAt  DateTime? @map("last_synced_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  org           Organization                @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  memberships   ZaloMemberGroupMembership[]
+  accountLinks  ZaloAccountGroup[]
+  actionLogs    ZaloGroupActionLog[]
+  broadcastLogs ZaloGroupBroadcastLog[]
+
+  @@unique([orgId, groupId])
+  @@index([orgId, name])
+  @@map("zalo_source_groups")
+}
+
+model ZaloMemberProfile {
+  id                      String    @id @default(uuid())
+  orgId                   String    @map("org_id")
+  zaloUid                 String    @map("zalo_uid")
+  globalId                String?   @map("global_id")
+  displayName             String?   @map("display_name")
+  zaloName                String?   @map("zalo_name")
+  avatarUrl               String?   @map("avatar_url") @db.Text
+  phone                   String?
+  firstCrawledAt          DateTime  @default(now()) @map("first_crawled_at")
+  lastCrawledAt           DateTime  @default(now()) @map("last_crawled_at")
+  consentStatus           String    @default("not_consented") @map("consent_status") // not_consented | consented | opt_out
+  consentUpdatedAt        DateTime? @map("consent_updated_at")
+  friendStatus            String    @default("not_friend") @map("friend_status") // not_friend | pending | friend | failed | manual_required
+  friendLastAt            DateTime? @map("friend_last_at")
+  friendAccountId         String?   @map("friend_account_id")
+  messageStatus           String    @default("not_sent") @map("message_status") // not_sent | pending | sent | failed | skipped
+  messageLastAt           DateTime? @map("message_last_at")
+  messageAccountId        String?   @map("message_account_id")
+  lastInteractedAccountId String?   @map("last_interacted_account_id")
+  lastInteractedAt        DateTime? @map("last_interacted_at")
+  interactionCount        Int       @default(0) @map("interaction_count")
+  lastResult              String?   @map("last_result") // PENDING | PROCESSING | SUCCESS | FAILED | SKIPPED | MANUAL_REQUIRED | NOT_CONSENTED | OPT_OUT
+  lastErrorCode           String?   @map("last_error_code")
+  lastErrorMessage        String?   @map("last_error_message") @db.Text
+  note                    String?   @db.Text
+  createdAt               DateTime  @default(now()) @map("created_at")
+  updatedAt               DateTime  @updatedAt @map("updated_at")
+
+  org         Organization                @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  memberships ZaloMemberGroupMembership[]
+  logs        ZaloInteractionLog[]
+
+  @@unique([orgId, zaloUid])
+  @@index([orgId, consentStatus])
+  @@index([orgId, friendStatus])
+  @@index([orgId, messageStatus])
+  @@index([orgId, lastResult])
+  @@index([orgId, lastInteractedAccountId])
+  @@index([orgId, lastInteractedAt(sort: Desc)])
+  @@index([orgId, lastCrawledAt(sort: Desc)])
+  @@index([orgId, displayName])
+  @@map("zalo_member_profiles")
+}
+
+model ZaloMemberGroupMembership {
+  id                 String   @id @default(uuid())
+  orgId              String   @map("org_id")
+  memberProfileId    String   @map("member_profile_id")
+  sourceGroupId      String   @map("source_group_id")
+  zaloUid            String   @map("zalo_uid")
+  groupId            String   @map("group_id")
+  crawledByAccountId String?  @map("crawled_by_account_id")
+  isAdmin            Boolean  @default(false) @map("is_admin")
+  firstSeenAt        DateTime @default(now()) @map("first_seen_at")
+  lastSeenAt         DateTime @default(now()) @map("last_seen_at")
+
+  org           Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  memberProfile ZaloMemberProfile @relation(fields: [memberProfileId], references: [id], onDelete: Cascade)
+  sourceGroup   ZaloSourceGroup   @relation(fields: [sourceGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, zaloUid, groupId])
+  @@index([memberProfileId])
+  @@index([sourceGroupId])
+  @@index([orgId, groupId])
+  @@map("zalo_member_group_memberships")
+}
+
+model ZaloExclusionEntry {
+  id          String   @id @default(uuid())
+  orgId       String   @map("org_id")
+  zaloUid     String   @map("zalo_uid")
+  reason      String?  @db.Text
+  source      String   @default("manual") // manual | opt_out | system
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, zaloUid])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@map("zalo_exclusion_entries")
+}
+
+model ZaloInteractionCampaign {
+  id                         String    @id @default(uuid())
+  orgId                      String    @map("org_id")
+  name                       String
+  actionType                 String    @default("message") @map("action_type") // message | friend_request | both
+  sourceGroupIds             Json      @default("[]") @map("source_group_ids")
+  accountIds                 Json      @default("[]") @map("account_ids")
+  targetFilters              Json      @default("{}") @map("target_filters")
+  messageTemplate            String    @default("") @map("message_template") @db.Text
+  imageAttachments           Json      @default("[]") @map("image_attachments")
+  maxContacts                Int       @default(50) @map("max_contacts")
+  delayMinSec                Int       @default(15) @map("delay_min_sec")
+  delayMaxSec                Int       @default(30) @map("delay_max_sec")
+  startTime                  String?   @map("start_time") // HH:mm
+  breakWindows               Json      @default("[]") @map("break_windows") // [{start:"12:00",end:"13:30"}]
+  endTime                    String?   @map("end_time") // HH:mm
+  requireManualFriendConfirm Boolean   @default(true) @map("require_manual_friend_confirm")
+  allowAutoFriendApi         Boolean   @default(false) @map("allow_auto_friend_api")
+  state                      String    @default("draft") // draft | running | paused | stopped | completed | failed
+  totalTargets               Int       @default(0) @map("total_targets")
+  processedCount             Int       @default(0) @map("processed_count")
+  successCount               Int       @default(0) @map("success_count")
+  failedCount                Int       @default(0) @map("failed_count")
+  skippedCount               Int       @default(0) @map("skipped_count")
+  manualRequiredCount        Int       @default(0) @map("manual_required_count")
+  notConsentedCount          Int       @default(0) @map("not_consented_count")
+  optOutCount                Int       @default(0) @map("opt_out_count")
+  cursorIndex                Int       @default(0) @map("cursor_index")
+  lastError                  String?   @map("last_error") @db.Text
+  startedAt                  DateTime? @map("started_at")
+  pausedAt                   DateTime? @map("paused_at")
+  finishedAt                 DateTime? @map("finished_at")
+  createdById                String?   @map("created_by_id")
+  createdAt                  DateTime  @default(now()) @map("created_at")
+  updatedAt                  DateTime  @updatedAt @map("updated_at")
+
+  org  Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  logs ZaloInteractionLog[]
+
+  @@index([orgId, state])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@map("zalo_interaction_campaigns")
+}
+
+model ZaloInteractionLog {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  campaignId      String?  @map("campaign_id")
+  memberProfileId String?  @map("member_profile_id")
+  zaloAccountId   String?  @map("zalo_account_id")
+  accountName     String?  @map("account_name")
+  recipientUid    String   @map("recipient_uid")
+  recipientName   String?  @map("recipient_name")
+  sourceGroupId   String?  @map("source_group_id")
+  sourceGroupName String?  @map("source_group_name")
+  actionType      String   @map("action_type") // message | friend_request
+  statusBefore    String?  @map("status_before")
+  statusAfter     String?  @map("status_after")
+  status          String   // PENDING | PROCESSING | SUCCESS | FAILED | SKIPPED | MANUAL_REQUIRED | NOT_CONSENTED | OPT_OUT
+  actualResult    String?  @map("actual_result") @db.Text
+  errorCode       String?  @map("error_code")
+  errorMessage    String?  @map("error_message") @db.Text
+  durationMs      Int      @default(0) @map("duration_ms")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  org           Organization             @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  campaign      ZaloInteractionCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  memberProfile ZaloMemberProfile?       @relation(fields: [memberProfileId], references: [id], onDelete: SetNull)
+  zaloAccount   ZaloAccount?             @relation(fields: [zaloAccountId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([orgId, campaignId, createdAt(sort: Desc)])
+  @@index([orgId, recipientUid, actionType, status])
+  @@index([orgId, zaloAccountId, status])
+  @@index([orgId, status])
+  @@map("zalo_interaction_logs")
+}
+
+model ZaloCrawlStat {
+  id                 String   @id @default(uuid())
+  orgId              String   @map("org_id")
+  groupScanId        String?  @map("group_scan_id")
+  zaloAccountId      String?  @map("zalo_account_id")
+  totalRead          Int      @default(0) @map("total_read")
+  newMembers         Int      @default(0) @map("new_members")
+  existingMembers    Int      @default(0) @map("existing_members")
+  updatedMembers     Int      @default(0) @map("updated_members")
+  newMemberships     Int      @default(0) @map("new_memberships")
+  duplicateSkipped   Int      @default(0) @map("duplicate_skipped")
+  errorRecords       Int      @default(0) @map("error_records")
+  uniqueMembersTotal Int      @default(0) @map("unique_members_total")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@map("zalo_crawl_stats")
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Module Quản lý nhóm Zalo & Gửi thông báo nhóm (2026-12-18)
+// ════════════════════════════════════════════════════════════════════════════
+
+model ZaloAccountGroup {
+  id                 String    @id @default(uuid())
+  orgId              String    @map("org_id")
+  zaloAccountId      String    @map("zalo_account_id")
+  sourceGroupId      String    @map("source_group_id")
+  groupId            String    @map("group_id")
+  role               String    @default("member") // owner | deputy | member | unknown
+  messagePermission  String    @default("unknown") @map("message_permission") // allowed | restricted | unknown
+  notificationStatus String    @default("unknown") @map("notification_status") // enabled | muted | unknown
+  membershipStatus   String    @default("active") @map("membership_status") // active | left | removed | unknown
+  notifyConsent      String    @default("not_consented") @map("notify_consent") // consented | not_consented | opt_out
+  lastSyncedAt       DateTime? @map("last_synced_at")
+  leftAt             DateTime? @map("left_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  org         Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  zaloAccount ZaloAccount     @relation(fields: [zaloAccountId], references: [id], onDelete: Cascade)
+  sourceGroup ZaloSourceGroup @relation(fields: [sourceGroupId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, zaloAccountId, groupId])
+  @@index([orgId, groupId])
+  @@index([orgId, zaloAccountId])
+  @@index([orgId, membershipStatus])
+  @@index([orgId, messagePermission])
+  @@index([orgId, notificationStatus])
+  @@index([orgId, notifyConsent])
+  @@map("zalo_account_groups")
+}
+
+model ZaloGroupBatchJob {
+  id                    String    @id @default(uuid())
+  orgId                 String    @map("org_id")
+  actionType            String    @map("action_type") // leave | mute | unmute | sync_info | check_permission | sync_accounts
+  targetAccountGroupIds Json      @default("[]") @map("target_account_group_ids")
+  accountIds            Json      @default("[]") @map("account_ids")
+  state                 String    @default("queued") // queued | running | paused | stopped | completed | failed
+  totalCount            Int       @default(0) @map("total_count")
+  processedCount        Int       @default(0) @map("processed_count")
+  successCount          Int       @default(0) @map("success_count")
+  failedCount           Int       @default(0) @map("failed_count")
+  skippedCount          Int       @default(0) @map("skipped_count")
+  cursorIndex           Int       @default(0) @map("cursor_index")
+  lastError             String?   @map("last_error") @db.Text
+  startedAt             DateTime? @map("started_at")
+  pausedAt              DateTime? @map("paused_at")
+  finishedAt            DateTime? @map("finished_at")
+  createdById           String?   @map("created_by_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  org  Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  logs ZaloGroupActionLog[]
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([orgId, state])
+  @@map("zalo_group_batch_jobs")
+}
+
+model ZaloGroupActionLog {
+  id            String   @id @default(uuid())
+  orgId         String   @map("org_id")
+  batchJobId    String?  @map("batch_job_id")
+  zaloAccountId String?  @map("zalo_account_id")
+  accountName   String?  @map("account_name")
+  sourceGroupId String?  @map("source_group_id")
+  groupId       String   @map("group_id")
+  groupName     String?  @map("group_name")
+  actionType    String   @map("action_type")
+  statusBefore  String?  @map("status_before")
+  statusAfter   String?  @map("status_after")
+  result        String   // SUCCESS | FAILED | SKIPPED
+  actualResult  String?  @map("actual_result") @db.Text
+  errorCode     String?  @map("error_code")
+  errorMessage  String?  @map("error_message") @db.Text
+  durationMs    Int      @default(0) @map("duration_ms")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  org         Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  batchJob    ZaloGroupBatchJob? @relation(fields: [batchJobId], references: [id], onDelete: SetNull)
+  zaloAccount ZaloAccount?       @relation(fields: [zaloAccountId], references: [id], onDelete: SetNull)
+  sourceGroup ZaloSourceGroup?   @relation(fields: [sourceGroupId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([orgId, zaloAccountId, createdAt(sort: Desc)])
+  @@index([orgId, groupId, createdAt(sort: Desc)])
+  @@index([orgId, actionType, result])
+  @@map("zalo_group_action_logs")
+}
+
+model ZaloGroupBroadcastCampaign {
+  id                    String    @id @default(uuid())
+  orgId                 String    @map("org_id")
+  name                  String
+  accountIds            Json      @default("[]") @map("account_ids")
+  targetAccountGroupIds Json      @default("[]") @map("target_account_group_ids")
+  messageTemplate       String    @default("") @map("message_template") @db.Text
+  imageAttachments      Json      @default("[]") @map("image_attachments")
+  fileAttachments       Json      @default("[]") @map("file_attachments")
+  announcementHash      String    @map("announcement_hash")
+  scheduleMode          String    @default("immediate") @map("schedule_mode") // immediate | scheduled
+  scheduledAt           DateTime? @map("scheduled_at")
+  delayMinSec           Int       @default(15) @map("delay_min_sec")
+  delayMaxSec           Int       @default(30) @map("delay_max_sec")
+  state                 String    @default("draft") // draft | scheduled | running | paused | stopped | completed | failed
+  totalSelected         Int       @default(0) @map("total_selected")
+  eligibleCount         Int       @default(0) @map("eligible_count")
+  processedCount        Int       @default(0) @map("processed_count")
+  successCount          Int       @default(0) @map("success_count")
+  failedCount           Int       @default(0) @map("failed_count")
+  skippedCount          Int       @default(0) @map("skipped_count")
+  pendingCount          Int       @default(0) @map("pending_count")
+  cursorIndex           Int       @default(0) @map("cursor_index")
+  lastError             String?   @map("last_error") @db.Text
+  startedAt             DateTime? @map("started_at")
+  pausedAt              DateTime? @map("paused_at")
+  finishedAt            DateTime? @map("finished_at")
+  createdById           String?   @map("created_by_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  org  Organization            @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  logs ZaloGroupBroadcastLog[]
+
+  @@index([orgId, state])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@map("zalo_group_broadcast_campaigns")
+}
+
+model ZaloGroupBroadcastLog {
+  id                String    @id @default(uuid())
+  orgId             String    @map("org_id")
+  campaignId        String?   @map("campaign_id")
+  zaloAccountId     String?   @map("zalo_account_id")
+  accountName       String?   @map("account_name")
+  sourceGroupId     String?   @map("source_group_id")
+  groupId           String    @map("group_id")
+  groupName         String?   @map("group_name")
+  announcementHash  String    @map("announcement_hash")
+  messageContent    String    @default("") @map("message_content") @db.Text
+  attachmentSummary String?   @map("attachment_summary")
+  status            String    // PENDING | PROCESSING | SUCCESS | FAILED | SKIPPED
+  actualResult      String?   @map("actual_result") @db.Text
+  errorCode         String?   @map("error_code")
+  errorMessage      String?   @map("error_message") @db.Text
+  durationMs        Int       @default(0) @map("duration_ms")
+  sentAt            DateTime? @map("sent_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  org         Organization                @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  campaign    ZaloGroupBroadcastCampaign? @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  zaloAccount ZaloAccount?                @relation(fields: [zaloAccountId], references: [id], onDelete: SetNull)
+  sourceGroup ZaloSourceGroup?            @relation(fields: [sourceGroupId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([orgId, campaignId, createdAt(sort: Desc)])
+  @@index([orgId, groupId, announcementHash, status])
+  @@index([orgId, zaloAccountId, status])
+  @@map("zalo_group_broadcast_logs")
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Module Zalo Auto Reply Bot (2026-12-18)
+// ════════════════════════════════════════════════════════════════════════════
+
+model ZaloBotConfig {
+  id                          String    @id @default(uuid())
+  orgId                       String    @map("org_id")
+  zaloAccountId               String?   @unique @map("zalo_account_id")
+  isSystemDefault             Boolean   @default(false) @map("is_system_default")
+  overrideDefault             Boolean   @default(false) @map("override_default")
+  enabled                     Boolean   @default(false)
+  replyMode                   String    @default("hybrid") @map("reply_mode") // keyword | ai | hybrid | default
+  aiProvider                  String    @default("openai") @map("ai_provider") // openai | gemini | openai_compat
+  aiBaseUrl                   String?   @map("ai_base_url")
+  aiApiKeyEncrypted           String?   @map("ai_api_key_encrypted") @db.Text
+  aiModel                     String    @default("gpt-4o-mini") @map("ai_model")
+  systemPrompt                String    @default("Bạn là trợ lý CSKH chuyên nghiệp, trả lời ngắn gọn, lịch sự bằng tiếng Việt và chỉ dựa trên thông tin được cung cấp.") @map("system_prompt") @db.Text
+  maxReplyLength              Int       @default(500) @map("max_reply_length")
+  maxHistoryMessages          Int       @default(10) @map("max_history_messages")
+  temperature                 Float     @default(0.3)
+  greetingMessage             String    @default("") @map("greeting_message") @db.Text
+  offHoursMessage             String    @default("") @map("off_hours_message") @db.Text
+  staffBusyMessage            String    @default("") @map("staff_busy_message") @db.Text
+  fallbackMessage             String    @default("") @map("fallback_message") @db.Text
+  handoffMessage              String    @default("Em xin phép chuyển thông tin sang nhân viên hỗ trợ mình ngay ạ.") @map("handoff_message") @db.Text
+  workingHoursEnabled         Boolean   @default(false) @map("working_hours_enabled")
+  workingHoursJson            Json      @default("{\"timezone\":\"+07:00\",\"days\":[1,2,3,4,5,6],\"start\":\"08:00\",\"end\":\"18:00\"}") @map("working_hours_json")
+  staffBusyMode               Boolean   @default(false) @map("staff_busy_mode")
+  replyPrivateMessages        Boolean   @default(true) @map("reply_private_messages")
+  replyGroupMessages          Boolean   @default(false) @map("reply_group_messages")
+  allowedGroupIds             Json      @default("[]") @map("allowed_group_ids")
+  groupRequireMentionOrCommand Boolean  @default(true) @map("group_require_mention_or_command")
+  groupTriggerKeywords        Json      @default("[\"/bot\",\"@bot\"]") @map("group_trigger_keywords")
+  excludedUserUids            Json      @default("[]") @map("excluded_user_uids")
+  excludedGroupIds            Json      @default("[]") @map("excluded_group_ids")
+  useSharedKnowledge          Boolean   @default(true) @map("use_shared_knowledge")
+  knowledgeBaseIds            Json      @default("[]") @map("knowledge_base_ids")
+  strictKnowledgeOnly         Boolean   @default(true) @map("strict_knowledge_only")
+  handoffAutoPauseMinutes     Int       @default(60) @map("handoff_auto_pause_minutes")
+  logRetentionDays            Int       @default(90) @map("log_retention_days")
+  replyCooldownSec            Int       @default(3) @map("reply_cooldown_sec")
+  createdAt                   DateTime  @default(now()) @map("created_at")
+  updatedAt                   DateTime  @updatedAt @map("updated_at")
+
+  org            Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  zaloAccount    ZaloAccount?           @relation(fields: [zaloAccountId], references: [id], onDelete: Cascade)
+  keywordRules   ZaloBotKeywordRule[]
+  knowledgeBases ZaloBotKnowledgeBase[]
+  activityLogs   ZaloBotActivityLog[]
+
+  @@unique([orgId, zaloAccountId])
+  @@index([orgId, enabled])
+  @@index([orgId, isSystemDefault])
+  @@map("zalo_bot_configs")
+}
+
+model ZaloBotKeywordRule {
+  id           String   @id @default(uuid())
+  orgId        String   @map("org_id")
+  botConfigId  String?  @map("bot_config_id")
+  name         String
+  keywords     Json     @default("[]")
+  matchType    String   @default("contains") @map("match_type") // exact | contains
+  replyContent String   @map("reply_content") @db.Text
+  priority     Int      @default(100)
+  enabled      Boolean  @default(true)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  org       Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  botConfig ZaloBotConfig? @relation(fields: [botConfigId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, enabled, priority])
+  @@index([orgId, botConfigId])
+  @@map("zalo_bot_keyword_rules")
+}
+
+model ZaloBotKnowledgeBase {
+  id          String   @id @default(uuid())
+  orgId       String   @map("org_id")
+  botConfigId String?  @map("bot_config_id")
+  name        String
+  category    String   @default("general") // business_info | faq | products | pricing | policy | guide | general
+  description String?
+  isShared    Boolean  @default(true) @map("is_shared")
+  enabled     Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  org       Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  botConfig ZaloBotConfig?         @relation(fields: [botConfigId], references: [id], onDelete: Cascade)
+  items     ZaloBotKnowledgeItem[]
+
+  @@index([orgId, isShared, enabled])
+  @@index([orgId, botConfigId])
+  @@map("zalo_bot_knowledge_bases")
+}
+
+model ZaloBotKnowledgeItem {
+  id              String   @id @default(uuid())
+  orgId           String   @map("org_id")
+  knowledgeBaseId String   @map("knowledge_base_id")
+  category        String   @default("faq") // business_info | faq | product | pricing | policy | guide
+  title           String
+  content         String   @db.Text
+  keywords        Json     @default("[]")
+  sourceFile      String?  @map("source_file")
+  enabled         Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  org           Organization         @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  knowledgeBase ZaloBotKnowledgeBase @relation(fields: [knowledgeBaseId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, knowledgeBaseId, enabled])
+  @@index([orgId, category])
+  @@map("zalo_bot_knowledge_items")
+}
+
+model ZaloBotConversationState {
+  id                    String    @id @default(uuid())
+  orgId                 String    @map("org_id")
+  conversationId        String    @unique @map("conversation_id")
+  zaloAccountId         String    @map("zalo_account_id")
+  botEnabled            Boolean   @default(true) @map("bot_enabled")
+  needsHuman            Boolean   @default(false) @map("needs_human")
+  needsHumanReason      String?   @map("needs_human_reason")
+  humanTakeoverAt       DateTime? @map("human_takeover_at")
+  humanTakeoverByUserId String?   @map("human_takeover_by_user_id")
+  botPausedUntil        DateTime? @map("bot_paused_until")
+  lastBotReplyAt        DateTime? @map("last_bot_reply_at")
+  lastBotStatus         String?   @map("last_bot_status") // replied | error | skipped | handoff | waiting
+  lastInboundAt         DateTime? @map("last_inbound_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  zaloAccount  ZaloAccount  @relation(fields: [zaloAccountId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, zaloAccountId])
+  @@index([orgId, needsHuman])
+  @@index([orgId, botPausedUntil])
+  @@map("zalo_bot_conversation_states")
+}
+
+model ZaloBotActivityLog {
+  id                String    @id @default(uuid())
+  orgId             String    @map("org_id")
+  botConfigId       String?   @map("bot_config_id")
+  zaloAccountId     String    @map("zalo_account_id")
+  accountName       String?   @map("account_name")
+  conversationId    String?   @map("conversation_id")
+  externalThreadId  String?   @map("external_thread_id")
+  threadType        String    @default("user") @map("thread_type")
+  senderUid         String?   @map("sender_uid")
+  senderName        String?   @map("sender_name")
+  inboundMessageId  String?   @map("inbound_message_id")
+  outboundMessageId String?   @map("outbound_message_id")
+  receivedAt        DateTime  @default(now()) @map("received_at")
+  inboundContent    String    @default("") @map("inbound_content") @db.Text
+  replyContent      String?   @map("reply_content") @db.Text
+  replyMode         String    @map("reply_mode") // keyword | ai | hybrid | default | hybrid_fallback | manual | simulation
+  aiProvider        String?   @map("ai_provider")
+  aiModel           String?   @map("ai_model")
+  processingMs      Int       @default(0) @map("processing_ms")
+  status            String    // SUCCESS | FAILED | SKIPPED | HANDOFF | UNREPLIED
+  errorCode         String?   @map("error_code")
+  errorMessage      String?   @map("error_message") @db.Text
+  promptTokens      Int       @default(0) @map("prompt_tokens")
+  completionTokens  Int       @default(0) @map("completion_tokens")
+  totalTokens       Int       @default(0) @map("total_tokens")
+  estimatedCostUsd  Float     @default(0) @map("estimated_cost_usd")
+  isSimulation      Boolean   @default(false) @map("is_simulation")
+  expiresAt         DateTime? @map("expires_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+
+  org          Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  botConfig    ZaloBotConfig? @relation(fields: [botConfigId], references: [id], onDelete: SetNull)
+  zaloAccount  ZaloAccount    @relation(fields: [zaloAccountId], references: [id], onDelete: Cascade)
+  conversation Conversation?  @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+
+  @@unique([orgId, zaloAccountId, inboundMessageId])
+  @@index([orgId, createdAt(sort: Desc)])
+  @@index([orgId, zaloAccountId, createdAt(sort: Desc)])
+  @@index([orgId, conversationId, createdAt(sort: Desc)])
+  @@index([orgId, status])
+  @@index([outboundMessageId])
+  @@index([expiresAt])
+  @@map("zalo_bot_activity_logs")
 }

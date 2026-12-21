@@ -224,6 +224,7 @@
       :sale-name="saleShortName"
       :connected-nick-name="connectedNickName"
       @checked="onWizardChecked"
+      @skip-to-qr="onWizardSkipToQr"
       @confirm-connect="onWizardConfirmConnect"
       @reconnect-existing="onWizardReconnectExisting"
       @rescan-existing="onWizardRescanExisting"
@@ -540,6 +541,14 @@ function onWizardChecked(payload: { phone: string; info: any }) {
   if (payload.info?.found && payload.info?.info?.displayName) {
     connectedNickName.value = payload.info.info.displayName;
   }
+}
+
+// B1→B3: bỏ qua nhập SĐT, vào thẳng màn quét QR.
+async function onWizardSkipToQr() {
+  wizardPhone.value = '';
+  reviveAccountId.value = null;
+  connectedNickName.value = null;
+  await onWizardConfirmConnect();
 }
 
 // B2→B3: sale xác nhận → tạo nick (gửi kèm SĐT để BE check trùng owner) + login QR.
